@@ -150,6 +150,12 @@
     "short": "Short (15–30s)",
     "medium": "Medium (30–60s)",
     "long": "Long (1–2 min)",
+    "podcast": "Podcast",
+    "podcastChip": "Podcast ({minutes} min)",
+    "podcastHint": "A long horizontal cut of one complete topic, in the original 16:9 frame. Captions start off. On a computer without a GPU this can take hours.",
+    "minutes": "Target length (minutes)",
+    "minutesInvalid": "Choose a whole number of minutes from 1 to 20.",
+    "framingLocked": "Podcast cuts keep the original 16:9 frame.",
     "hint": "Target length before pause and filler removal. Your choice is saved as your default.",
     "saveError": "Could not save your default. This video will still use your choice."
   },

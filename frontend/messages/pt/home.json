@@ -150,6 +150,12 @@
     "short": "Curto (15–30 s)",
     "medium": "Médio (30–60 s)",
     "long": "Longo (1–2 min)",
+    "podcast": "Podcast",
+    "podcastChip": "Podcast ({minutes} min)",
+    "podcastHint": "Um corte horizontal longo de um assunto completo, no quadro original 16:9. As legendas começam desligadas. Num computador sem placa de vídeo isso pode levar horas.",
+    "minutes": "Duração alvo (minutos)",
+    "minutesInvalid": "Escolha um número inteiro de minutos entre 1 e 20.",
+    "framingLocked": "Cortes de podcast mantêm o quadro original 16:9.",
     "hint": "Duração desejada antes de remover pausas e vícios de linguagem. Sua escolha é salva como padrão.",
     "saveError": "Não foi possível salvar o padrão. Este vídeo usará sua escolha."
   },

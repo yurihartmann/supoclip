@@ -479,6 +479,41 @@ describe("when workflows are enabled", () => {
     expect(body.clip_length).toBe("auto");
   });
 
+  it("sends a podcast cut in the original frame without saving it as the default", async () => {
+    await renderHome();
+    pick(/Highlights/);
+    openSection(/Clip length/);
+    fireEvent.click(screen.getByRole("radio", { name: "Podcast" }));
+    const minutes = screen.getByLabelText("Target length (minutes)");
+    expect(minutes).toHaveValue(12);
+    expect(screen.getByText(/long horizontal cut/i)).toBeInTheDocument();
+    expect(preferenceSaves).toEqual([]);
+    fireEvent.change(minutes, { target: { value: "0" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose a whole number of minutes from 1 to 20.");
+    fireEvent.change(urlInput(), { target: { value: LINK } });
+    expect(screen.getByRole("button", { name: "Generate clips" })).toBeDisabled();
+    fireEvent.change(minutes, { target: { value: "15" } });
+
+    openSection(/Framing/);
+    expect(screen.getByRole("radio", { name: /Auto 9:16/ })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /Original/ })).toBeEnabled();
+    expect(screen.getByRole("radio", { name: /Original/ })).toHaveAttribute("aria-checked", "true");
+
+    openSection(/Captions/);
+    expect(screen.getByRole("switch", { name: "Captions" })).not.toBeChecked();
+
+    const body = await submit("Generate clips");
+    expect(body).toMatchObject({
+      clip_length: "podcast",
+      target_minutes: 15,
+      output_format: "original",
+      add_subtitles: false,
+    });
+    expect(body).not.toHaveProperty("workflow");
+    expect(body).not.toHaveProperty("edit_style");
+    expect(preferenceSaves).toEqual([]);
+  });
+
   it("keeps recap and trailer lengths to this generation and leaves the saved clip length alone", async () => {
     await renderHome();
     pick(/Recap/);

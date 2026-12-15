@@ -251,5 +251,8 @@ describe("failure helpers", () => {
     expect(buildRecreateBody({ ...task, workflow: "series" }, { workflow: "recap" })).not.toHaveProperty("clip_length");
     expect(buildRecreateBody({ ...task, workflow: "recap" }, { workflow: "trailer" })).toHaveProperty("clip_length", "short");
     expect(buildRecreateBody({ ...task, workflow: "topic" }, { workflow: "highlights" })).toHaveProperty("clip_length", "short");
+    const podcast = { source_url: "https://youtu.be/abc", workflow: "highlights" as const, clip_length: "podcast", target_minutes: 15, output_format: "original" };
+    expect(buildRecreateBody(podcast, { workflow: "highlights" })).toMatchObject({ clip_length: "podcast", target_minutes: 15, output_format: "original" });
+    expect(buildRecreateBody(podcast, { workflow: "topic", topic: "pricing" })).not.toHaveProperty("clip_length");
   });
 });

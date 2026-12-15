@@ -225,6 +225,7 @@ interface TaskDetails extends WorkflowTaskFields {
   processing_mode?: string | null;
   output_format?: string | null;
   clip_length?: string | null;
+  target_minutes?: number | null;
   add_subtitles?: boolean | null;
   error_code?: string | null;
   /** Dynamic edits as stored (`tasks.edit_style`); null or absent when off. */
@@ -1173,6 +1174,9 @@ export default function TaskPage() {
                 <span className="tabular-nums" data-testid="source-range">
                   {t("sourceRange", { start: formatClock(task.source_start_seconds), end: formatClock(task.source_end_seconds) })}
                 </span>
+              )}
+              {task.clip_length === "podcast" && (
+                <span data-testid="podcast-length">{t("podcastCut", { minutes: task.target_minutes ?? 12 })}</span>
               )}
               {isActive && task.source_duration_seconds ? <span className="tabular-nums">{t("sourceLength", { duration: formatDuration(task.source_duration_seconds) })}</span> : null}
               {clips.length > 0 && (

@@ -2385,10 +2385,15 @@ class ClipEditingMixin:
         if not isinstance(add_subtitles, bool):
             add_subtitles = defaults["add_subtitles"]
 
+        clip_length = normalize_clip_length(parsed.get("clip_length"))
         return {
             "output_format": output_format,
             "add_subtitles": add_subtitles,
-            "clip_length": normalize_clip_length(parsed.get("clip_length")),
+            "clip_length": clip_length,
+            **(
+                {"target_minutes": stored_target_minutes(clip_length, parsed.get("target_minutes"))}
+                if is_podcast_length(clip_length) else {}
+            ),
             **normalize_clip_cleanup_settings(
                 parsed.get("cut_long_pauses"),
                 parsed.get("pause_threshold_ms"),
