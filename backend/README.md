@@ -130,3 +130,9 @@ Notes:
 - `videos.list` costs 1 quota unit per request in the YouTube Data API.
 - The public API does not expose some `yt-dlp`-specific metadata fields like `format_id`, `resolution`, `fps`, or file size.
 - Enable the YouTube Data API v3 for your Google Cloud project before using this mode.
+
+## Long podcast cuts
+
+`clip_length=podcast` with optional `target_minutes` (1–20, default 12) asks for one horizontal excerpt of a complete topic, up to 20 minutes, in the source frame. `auto`, `short`, `medium` and `long` are unchanged. The same fields are on `POST /tasks/` and on the MCP tool `supoclip_create_clip_task`.
+
+On a CPU-only machine, leave `add_subtitles` off (the default for this mode) so the cut is an ffmpeg stream copy. Burning captions re-encodes with `LONG_CLIP_VIDEO_PRESET` (default `ultrafast`). Local Whisper transcribes long episodes in `WHISPER_CHUNK_SECONDS` slices (default 600) instead of one in-memory waveform. Raise `VIDEO_JOB_TIMEOUT_SECONDS` (default 21600) if a full episode with Whisper `small` needs longer than six hours, and keep `PROCESSING_TASK_TIMEOUT_SECONDS` (default 28800) above it. See `.env.example` for the full list.

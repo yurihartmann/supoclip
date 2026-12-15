@@ -127,7 +127,8 @@ def _prepare_audio_for_transcription(video_path: Path) -> Path:
             str(copy_tmp),
         ]
         try:
-            copy_res = run_ffmpeg_command(copy_cmd, timeout=300)
+            copy_timeout = int(getattr(get_config(), "whisper_audio_copy_timeout_seconds", 900))
+            copy_res = run_ffmpeg_command(copy_cmd, timeout=copy_timeout)
             if (
                 copy_res.returncode == 0
                 and copy_tmp.exists()
@@ -171,7 +172,8 @@ def _prepare_audio_for_transcription(video_path: Path) -> Path:
         str(audio_path),
     ]
     try:
-        result = run_ffmpeg_command(command, timeout=900)
+        encode_timeout = int(getattr(get_config(), "whisper_audio_encode_timeout_seconds", 3600))
+        result = run_ffmpeg_command(command, timeout=encode_timeout)
     except FileNotFoundError:
         logger.warning(
             "ffmpeg is not available; falling back to source video for transcription"
@@ -677,6 +679,97 @@ def _get_whisper_model(model_name: str = "base"):
     return _WHISPER_MODEL_CACHE[model_name]
 
 
+def _decode_whisper_slice(audio_path: Path, start: float, length: float):
+    """16 kHz mono float32 for one slice. The caller drops the array when the slice is done."""
+    import numpy as np
+
+    command = [
+        "ffmpeg", "-nostdin", "-v", "error",
+        "-ss", f"{max(0.0, start):.3f}",
+        "-t", f"{max(0.1, length):.3f}",
+        "-i", str(audio_path),
+        "-f", "f32le", "-ac", "1", "-ar", "16000",
+        "-",
+    ]
+    timeout = max(120, int(length) + 60)
+    result = subprocess.run(command, capture_output=True, timeout=timeout)
+    if result.returncode != 0 or not result.stdout:
+        raise RuntimeError("Could not decode an audio slice for Whisper")
+    # Copy off the stdout buffer so the bytes can be freed with the CompletedProcess.
+    return np.frombuffer(result.stdout, dtype=np.float32).copy()
+
+
+def _shift_whisper_segment(segment: Dict[str, Any], origin: float) -> Dict[str, Any]:
+    shifted = dict(segment)
+    shifted["start"] = float(segment.get("start") or 0) + origin
+    shifted["end"] = float(segment.get("end") or 0) + origin
+    words = []
+    for word in segment.get("words") or []:
+        item = dict(word)
+        item["start"] = float(word.get("start") or 0) + origin
+        item["end"] = float(word.get("end") or 0) + origin
+        words.append(item)
+    shifted["words"] = words
+    return shifted
+
+
+def collect_whisper_chunk(
+    piece: Dict[str, Any], *, slice_start: float, keep_from: float
+) -> List[Dict[str, Any]]:
+    """Absolute-time segments from one Whisper slice, dropping audio already kept.
+
+    ``slice_start`` is where this PCM slice begins in the source. ``keep_from``
+    is the first second that belongs to this chunk (the overlap before it was
+    already emitted by the previous chunk).
+    """
+    kept: List[Dict[str, Any]] = []
+    for raw in piece.get("segments") or []:
+        segment = _shift_whisper_segment(raw, slice_start)
+        if float(segment["end"]) <= keep_from + 0.05:
+            continue
+        if float(segment["start"]) < keep_from:
+            words = [word for word in segment["words"] if float(word["end"]) > keep_from + 0.05]
+            if not words and segment["words"]:
+                continue
+            if words:
+                segment["words"] = words
+                segment["start"] = float(words[0]["start"])
+                segment["end"] = float(words[-1]["end"])
+                segment["text"] = "".join(str(word.get("word") or word.get("text") or "") for word in words)
+        kept.append(segment)
+    return kept
+
+
+def _transcribe_whisper_chunks(
+    model: Any,
+    audio_path: Path,
+    duration: float,
+    chunk_seconds: int,
+    language: Optional[str],
+) -> Dict[str, Any]:
+    """Transcribe a long file in slices so the whole waveform is never resident."""
+    overlap = 2.0
+    segments: List[Dict[str, Any]] = []
+    language_code = language
+    origin = 0.0
+    while origin < duration - 0.05:
+        slice_start = max(0.0, origin - overlap) if origin else 0.0
+        slice_length = min(chunk_seconds + (overlap if origin else 0.0), duration - slice_start)
+        logger.info(
+            "Whisper slice %.0f–%.0fs of %.0fs",
+            slice_start, slice_start + slice_length, duration,
+        )
+        audio = _decode_whisper_slice(audio_path, slice_start, slice_length)
+        piece = model.transcribe(audio, word_timestamps=True, language=language)
+        del audio
+        if language_code is None and piece.get("language"):
+            language_code = piece.get("language")
+        segments.extend(collect_whisper_chunk(piece, slice_start=slice_start, keep_from=origin))
+        origin += chunk_seconds
+    text = "".join(str(segment.get("text") or "") for segment in segments)
+    return {"text": text, "segments": segments, "language": language_code}
+
+
 def transcribe_with_whisper(
     video_path: Path, model_name: str = "base", language: Optional[str] = None
 ) -> Dict[str, Any]:
@@ -684,6 +777,9 @@ def transcribe_with_whisper(
 
     ``language`` None lets Whisper detect it; AssemblyAI-style codes such as
     ``en_us`` are reduced to the ISO 639-1 base Whisper expects.
+
+    Files longer than ``WHISPER_CHUNK_SECONDS`` (default 10 minutes) are
+    decoded and transcribed in slices. Shorter files keep one Whisper call.
     """
     audio_path = _prepare_audio_for_transcription(video_path)
     model = _get_whisper_model(model_name)
@@ -693,6 +789,19 @@ def transcribe_with_whisper(
         model_name,
         whisper_language or "auto",
     )
+    chunk_seconds = int(getattr(get_config(), "whisper_chunk_seconds", 600) or 0)
+    duration = 0.0
+    if chunk_seconds > 0:
+        try:
+            from .ffmpeg import ffprobe_duration
+
+            duration = float(ffprobe_duration(audio_path))
+        except Exception:
+            duration = 0.0
+    if chunk_seconds > 0 and duration > chunk_seconds + 5:
+        return _transcribe_whisper_chunks(
+            model, audio_path, duration, chunk_seconds, whisper_language
+        )
     return model.transcribe(str(audio_path), word_timestamps=True, language=whisper_language)
 
 

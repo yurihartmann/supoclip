@@ -32,7 +32,7 @@ from ..video_utils import (
 )
 from ..stream_transfer import run_stream_download
 from ..utils.async_helpers import run_in_thread
-from ..clip_duration import clip_duration, normalize_clip_length
+from ..clip_duration import clip_duration, is_podcast_length, normalize_clip_length, stored_target_minutes
 from ..media.common import MAX_RENDERED_CLIP_SECONDS
 from ..clip_cleanup import normalize_clip_cleanup_settings
 from ..broll import broll_overlays_for, shift_broll_placements
@@ -222,6 +222,13 @@ _MARKER_TAKE_OVER = (
     "if redis.call('get', KEYS[1]) == ARGV[1] then "
     "redis.call('set', KEYS[1], ARGV[2], 'EX', ARGV[3]) return 1 end return 0"
 )
+
+
+def _edit_duration_cap(metadata: dict) -> float:
+    """Render cap for a clip edit. Podcast cuts keep their long window."""
+    length = normalize_clip_length((metadata or {}).get("clip_length"))
+    minutes = stored_target_minutes(length, (metadata or {}).get("target_minutes"))
+    return float(clip_duration(length, minutes if is_podcast_length(length) else None).maximum)
 
 
 def fx_clip_job_key(job_id: str) -> str:
@@ -1181,7 +1188,7 @@ class ClipEditingMixin:
                 # Merged and trimmed clips can run past a short preset; only
                 # cap them as tightly as they were before presets existed.
                 max_clip_seconds=max(
-                    clip_duration(normalize_clip_length(metadata.get("clip_length"))).maximum,
+                    _edit_duration_cap(metadata),
                     MAX_RENDERED_CLIP_SECONDS,
                 ),
                 include_broll=include_broll,

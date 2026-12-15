@@ -103,7 +103,7 @@ from ..ai import (
     short_source_speech_bounds,
 )
 from ..clip_openings import OPENING_HOOK_PENALTY, opening_text_issue, review_opening
-from ..clip_duration import clip_duration
+from ..clip_duration import clip_duration, is_podcast_length
 from ..transcription_profile import transcription_profile
 from ..config import get_config
 from ..workflows.contracts import PlanCache, PlanContext, WorkflowResult, WorkflowSpec
@@ -708,6 +708,7 @@ class VideoService:
         segments: List[Dict[str, Any]],
         video_path: Path,
         clip_length: str = "auto",
+        target_minutes: int | None = None,
     ) -> List[Dict[str, Any]]:
         """Let the model check where each highlight opens and closes; store the edges it and the code agree on.
 
@@ -727,7 +728,9 @@ class VideoService:
         index = unit_index_for(video_path)
         if index is None:
             return segments
-        bounds = clip_duration(clip_length)
+        bounds = clip_duration(
+            clip_length, target_minutes if is_podcast_length(clip_length) else None
+        )
         requests: List[Dict[str, Any]] = []
         resolved: Dict[int, tuple[int, int]] = {}
         for number, segment in enumerate(segments, start=1):
@@ -747,9 +750,12 @@ class VideoService:
             resolved[number] = units
             # What the clip is about: a leftover of the topic before, or a payoff that comes one line after
             # the cut, can only be told against it.
-            requests.append(edge_review_request(
+            request = edge_review_request(
                 index, units[0], units[1], number,
-                title=str(segment.get("hook_title") or ""), about=str(segment.get("reasoning") or "")[:400]))
+                title=str(segment.get("hook_title") or ""), about=str(segment.get("reasoning") or "")[:400])
+            if is_podcast_length(clip_length):
+                request["long_form"] = True
+            requests.append(request)
         if not requests:
             return segments
         chosen = await review_clip_edges(requests)
@@ -791,6 +797,7 @@ class VideoService:
         segments: List[Dict[str, Any]],
         transcript_data: Optional[Dict[str, Any]],
         clip_length: str = "auto",
+        target_minutes: int | None = None,
     ) -> List[Dict[str, Any]]:
         """Trim lead-in banter or fragments off each opening, or demote the clip.
 
@@ -798,7 +805,9 @@ class VideoService:
         opening that still leans on missing context loses hook points, and the
         list is re-sorted so the demoted clip no longer leads.
         """
-        min_duration = clip_duration(clip_length).minimum
+        min_duration = clip_duration(
+            clip_length, target_minutes if is_podcast_length(clip_length) else None
+        ).minimum
         # "Mas...", "Pero...", "Dar..." lean on the line before as "But..." does.
         language = (transcript_data or {}).get("language_code") if isinstance(transcript_data, dict) else None
         language = language if isinstance(language, str) else None
@@ -1525,6 +1534,7 @@ class VideoService:
         instructions: Optional[str] = None,
         *,
         source_duration: Optional[float] = None,
+        target_minutes: Optional[int] = None,
     ) -> Any:
         """
         Analyze transcript with AI to find relevant segments.
@@ -1540,6 +1550,7 @@ class VideoService:
             clip_length=clip_length,
             include_reserve=True,
             source_duration=source_duration,
+            target_minutes=target_minutes,
             **({"instructions": instructions} if instructions else {}),
         )
         logger.info(
@@ -2106,6 +2117,7 @@ class VideoService:
         save_checkpoint: Callable[[Dict[str, Any]], Awaitable[None]],
         instructions: Optional[str] = None,
         max_clips: Optional[int] = None,
+        target_minutes: Optional[int] = None,
     ) -> tuple[Any, List[Dict[str, Any]], int, bool]:
         """Pick standalone highlights: (analysis, ranked segments with reserve, clip limit, final plan).
 
@@ -2178,6 +2190,7 @@ class VideoService:
                 performance_context=performance_context,
                 clip_length=clip_length,
                 source_duration=file_duration,
+                target_minutes=target_minutes,
                 **({"instructions": instructions} if instructions else {}),
             )
 
@@ -2249,14 +2262,17 @@ class VideoService:
         try:
             if not prepared_segments:
                 segments_json = VideoService._refine_segment_openings(
-                    segments_json, transcript_data, clip_length
+                    segments_json, transcript_data, clip_length, target_minutes
                 )
         except Exception:
             # A heuristic must never fail the task; keep the AI's openings.
             logger.exception("Opening review failed; keeping the selected openings")
 
-        clip_limit = max_final_clips_for_duration(file_duration, runtime_config.max_clips)
-        if processing_mode == "fast":
+        if is_podcast_length(clip_length):
+            clip_limit = max(1, int(getattr(runtime_config, "podcast_max_clips", 3)))
+        else:
+            clip_limit = max_final_clips_for_duration(file_duration, runtime_config.max_clips)
+        if processing_mode == "fast" and not is_podcast_length(clip_length):
             clip_limit = min(clip_limit, runtime_config.fast_mode_max_clips)
         if max_clips is not None:
             # The creator's count replaces the length-based default, up to the server's limit.
@@ -2270,7 +2286,9 @@ class VideoService:
 
         try:
             if not prepared_segments:
-                segments_json = await VideoService._review_segment_edges(segments_json, video_path, clip_length)
+                segments_json = await VideoService._review_segment_edges(
+                    segments_json, video_path, clip_length, target_minutes
+                )
         except Exception:
             # Never fail the task over an edge: the rule-based sentence edges stand.
             logger.exception("Edge review failed; keeping the resolved edges")
@@ -2279,11 +2297,16 @@ class VideoService:
             logger.warning(
                 "AI analysis selected no segments; using fallback clip window"
             )
+            fallback_target = (
+                runtime_config.clip_duration if clip_length == "auto"
+                else clip_duration(
+                    clip_length, target_minutes if is_podcast_length(clip_length) else None
+                ).ideal_minimum
+            )
             fallback = VideoService._build_fallback_segment(
                 file_duration,
                 transcript,
-                (runtime_config.clip_duration if clip_length == "auto"
-                 else clip_duration(clip_length).ideal_minimum),
+                fallback_target,
             )
             if transcript_data:
                 # Exact source ranges keep their stored text, so it is the
@@ -2294,6 +2317,14 @@ class VideoService:
                     get_transcript_text_in_range(transcript_data, start, end) or fallback["text"]
                 )
             segments_json = [fallback]
+
+        if is_podcast_length(clip_length):
+            cap = clip_duration(clip_length, target_minutes).maximum
+            for segment in segments_json:
+                segment["max_seconds"] = cap
+                meta = dict(segment.get("workflow_meta") or {})
+                meta["burn_hook_title"] = False
+                segment["workflow_meta"] = meta
 
         return relevant_parts, segments_json, clip_limit, final_plan
 
@@ -2342,6 +2373,7 @@ class VideoService:
         should_cancel: Optional[Callable[[], Awaitable[bool]]] = None,
         performance_context: Optional[str] = None,
         clip_length: str = "auto",
+        target_minutes: Optional[int] = None,
         checkpoint: Optional[Dict[str, Any]] = None,
         checkpoint_callback: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None,
         *,
@@ -2793,6 +2825,7 @@ class VideoService:
                     save_checkpoint=save_checkpoint,
                     **({"instructions": instructions} if instructions else {}),
                     **({"max_clips": requested_clips} if requested_clips is not None else {}),
+                    **({"target_minutes": target_minutes} if target_minutes is not None else {}),
                 )
             else:
                 if should_cancel and await should_cancel():

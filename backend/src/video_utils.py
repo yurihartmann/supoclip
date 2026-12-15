@@ -376,6 +376,7 @@ def create_optimized_clip(
             and source_within_output_limits(video_path)
         ):
             fast_path_start, fast_path_end = effective_keep_ranges[0]
+            copy_floor = int(getattr(get_config(), "ffmpeg_stream_copy_timeout_seconds", 300))
             result = subprocess.run(
                 [
                     "ffmpeg",
@@ -391,7 +392,7 @@ def create_optimized_clip(
                 ],
                 capture_output=True,
                 text=True,
-                timeout=300,
+                timeout=max(copy_floor, int(duration) + 120),
             )
             if result.returncode != 0:
                 logger.error(f"ffmpeg stream copy failed: {result.stderr}")

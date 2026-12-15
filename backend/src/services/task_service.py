@@ -53,7 +53,13 @@ from ..youtube_proxy import YouTubeGeoRestrictedError, is_age_restricted_error
 from ..source_range import SourceRange, media_duration, public_range_fields
 from ..youtube_source import load_time_map, localize_segment, restore_clip_timeline, transcript_source_for
 from ..clip_cleanup import normalize_clip_cleanup_settings
-from ..clip_duration import clip_duration, validate_clip_length
+from ..clip_duration import (
+    PODCAST_CLIP_LENGTH,
+    clip_duration,
+    is_podcast_length,
+    stored_target_minutes,
+    validate_clip_length,
+)
 from ..ai import TRANSCRIPT_ANALYSIS_CACHE_VERSION
 from ..clip_source_map import load_clip_caption_settings, normalize_source_ranges, source_range_bounds
 from ..media.timeline import seconds_to_mmss
@@ -204,12 +210,19 @@ class TaskService(ClipEditingMixin):
         return hashlib.sha256(payload.encode()).hexdigest()
 
     @staticmethod
-    def _build_analysis_cache_key(cache_key: str, clip_length: str = "auto") -> str:
+    def _build_analysis_cache_key(
+        cache_key: str, clip_length: str = "auto", target_minutes: int | None = None
+    ) -> str:
         """Row holding the analysis for a preset. Auto keeps the source row.
 
         The source and transcript do not depend on the preset, so other presets
         store only their analysis under a derived key and share the rest.
+        A podcast target has its own row so 10 minutes and 15 minutes do not share a plan.
         """
+        if is_podcast_length(clip_length):
+            minutes = stored_target_minutes(PODCAST_CLIP_LENGTH, target_minutes)
+            payload = f"{cache_key}|length:podcast|target:{minutes}"
+            return hashlib.sha256(payload.encode("utf-8")).hexdigest()
         if validate_clip_length(clip_length) == "auto":
             return cache_key
         payload = f"{cache_key}|length:{clip_length}"
@@ -622,15 +635,18 @@ class TaskService(ClipEditingMixin):
             # Reduced-resolution plans download at their output quality and get
             # a final downscale; 1080p plans keep the renderer's output.
             download_quality, output_short_side = reduced_media_limits(billing)
-            source_range = SourceRange.from_metadata(
-                await self.task_repo.load_source_metadata(self.db, task_id)
-            )
+            loaded_metadata = await self.task_repo.load_source_metadata(self.db, task_id)
+            source_metadata = loaded_metadata if isinstance(loaded_metadata, dict) else {}
+            source_range = SourceRange.from_metadata(source_metadata)
+            target_minutes = stored_target_minutes(clip_length, source_metadata.get("target_minutes"))
             media_key = self._build_cache_key(
                 url, source_type, processing_mode, download_quality, source_range
             )
             cache_key = self._build_transcript_cache_key(media_key, self.config, processing_mode)
             if spec.legacy:
-                analysis_cache_key = self._build_analysis_cache_key(cache_key, clip_length)
+                analysis_cache_key = self._build_analysis_cache_key(
+                    cache_key, clip_length, target_minutes
+                )
             else:
                 analysis_cache_key = self._build_workflow_cache_key(
                     cache_key, spec, self.config, cleanup_settings
@@ -665,7 +681,9 @@ class TaskService(ClipEditingMixin):
             skip_analysis_cache = bool(performance_context) or source_range is not None
             if skip_analysis_cache:
                 cached_analysis_json = None
-            input_key = checkpoint_input_key(url, source_type, processing_mode, clip_length, self.config)
+            input_key = checkpoint_input_key(
+                url, source_type, processing_mode, clip_length, self.config, target_minutes
+            )
             if source_range is not None:
                 input_key = hashlib.sha256(
                     f"{input_key}{source_range.cache_suffix()}".encode("utf-8")
@@ -772,6 +790,7 @@ class TaskService(ClipEditingMixin):
                 should_cancel=should_cancel,
                 performance_context=performance_context,
                 clip_length=clip_length,
+                target_minutes=target_minutes,
                 checkpoint=checkpoint,
                 checkpoint_callback=save_checkpoint,
                 **workflow_kwargs,
@@ -909,16 +928,22 @@ class TaskService(ClipEditingMixin):
             clip_concurrency = max(
                 1, int(getattr(self.config, "clip_render_concurrency", 2))
             )
+            if is_podcast_length(clip_length):
+                # One 10–20 minute encode at a time on a CPU box.
+                clip_concurrency = 1
 
             async def _render_segment(seg_index: int, seg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 # A partial download is a concatenated timeline. Render against
                 # local timestamps, then store the clip against the source.
                 render_segment = localize_segment(seg, time_map) if time_map else seg
                 # A planned output carries its own cap (a 90s recap is not cut at 60s).
+                duration_bounds = clip_duration(
+                    clip_length, target_minutes if is_podcast_length(clip_length) else None
+                )
                 max_clip_seconds = (
                     float(seg["max_seconds"])
                     if seg.get("max_seconds")
-                    else clip_duration(clip_length).maximum
+                    else duration_bounds.maximum
                 )
 
                 async def render_once():

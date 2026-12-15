@@ -22,8 +22,19 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 HOST_JOBS_PREFIX = "supoclip:render-host-jobs:"
-# A job older than this cannot still be running (job_timeout is 3 h).
-STALE_AFTER_SECONDS = 10800 + 600
+
+
+def _stale_after_seconds() -> int:
+    """A job older than the video job timeout cannot still be running."""
+    try:
+        timeout = max(3600, int(os.getenv("VIDEO_JOB_TIMEOUT_SECONDS", "21600")))
+    except ValueError:
+        timeout = 21600
+    return timeout + 600
+
+
+# Kept as a module constant so readers and tests share one value per process.
+STALE_AFTER_SECONDS = _stale_after_seconds()
 
 
 def host_name() -> str:

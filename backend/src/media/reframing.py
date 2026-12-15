@@ -58,6 +58,8 @@ from .ffmpeg import (
     ffprobe_duration,
     ffprobe_has_audio,
     ffprobe_video_size,
+    ffmpeg_timeout_for_clip,
+    long_original_preset,
     rendered_ranges_duration,
     resolve_ffmpeg_filter_threads,
     resolve_ffmpeg_threads,
@@ -2618,6 +2620,17 @@ def render_reframed_clip_ffmpeg(
     """
     width, height = ffprobe_video_size(input_path)
     filter_threads = str(resolve_ffmpeg_filter_threads())
+    if input_duration:
+        clip_span = float(input_duration)
+    elif input_ranges:
+        clip_span = sum(max(0.0, end - start) for start, end in input_ranges)
+    else:
+        clip_span = 0.0
+    encode_timeout = ffmpeg_timeout_for_clip(clip_span)
+    cheap_preset = long_original_preset(clip_span) if output_format == "original" else None
+
+    def _encode(command: List[str], *, minimum: int = 900) -> bool:
+        return run_ffmpeg_command(command, timeout=max(minimum, encode_timeout)).returncode == 0
     geometry = (
         probe_video_geometry(input_path)
         if (output_format == "original" or Path(input_path).is_file())
@@ -2763,7 +2776,7 @@ def render_reframed_clip_ffmpeg(
                 "-movflags", "+faststart",
                 str(output_path),
             ]
-            return run_ffmpeg_command(command, timeout=1800).returncode == 0, out_w, out_h
+            return _encode(command, minimum=1800), out_w, out_h
 
     def composited(head: str, head_label: str, out_w: int, out_h: int, tail: str = "", **encode) -> bool:
         if fx_request is not None:
@@ -2792,7 +2805,7 @@ def render_reframed_clip_ffmpeg(
             "-movflags", "+faststart",
             str(output_path),
         ]
-        return run_ffmpeg_command(command).returncode == 0
+        return _encode(command)
 
     def _cap_suffix(out_w: int, out_h: int) -> str:
         cap_scale = short_side_scale_filter(out_w, out_h, max_short_side)
@@ -2857,21 +2870,28 @@ def render_reframed_clip_ffmpeg(
                 has_fades = crossfade_fade_for_ranges(input_ranges) > 1e-6
             multi_fps = OUTPUT_FPS if has_fades else encode_fps
             multi_level = "4.1" if has_fades else encode_level
+            multi_encode = {"fps": multi_fps, "level": multi_level}
+            if cheap_preset:
+                multi_encode["preset"] = cheap_preset
             return _run_fused_multi_range(
-                ",".join(filters), "vf", out_w, out_h, {"fps": multi_fps, "level": multi_level}
+                ",".join(filters), "vf", out_w, out_h, multi_encode
             )
         map_args = ["-map", "0:v:0", *audio_map_args] if direct_slice else []
         command = [
             "ffmpeg", "-y", "-filter_threads", filter_threads, *input_prefix, "-i", str(input_path),
             *map_args,
             "-vf", ",".join(filters),
-            *build_final_video_encode_args(fps=encode_fps, level=encode_level),
+            *build_final_video_encode_args(
+                fps=encode_fps,
+                level=encode_level,
+                **({"preset": cheap_preset} if cheap_preset else {}),
+            ),
             *hdr_color_args,
             *audio_args,
             "-movflags", "+faststart",
             str(output_path),
         ]
-        return run_ffmpeg_command(command).returncode == 0, out_w, out_h
+        return _encode(command), out_w, out_h
 
     # A caller that already built the split or pan plan (the editor) skips a
     # second face pass and renders that exact layout.
@@ -2908,7 +2928,7 @@ def render_reframed_clip_ffmpeg(
             "-movflags", "+faststart",
             str(output_path),
         ]
-        return run_ffmpeg_command(command).returncode == 0, 1080, 1920
+        return _encode(command), 1080, 1920
 
     if plan and plan["mode"] == "pan":
         video_filter = _speaker_pan_chain(plan)
@@ -2926,7 +2946,7 @@ def render_reframed_clip_ffmpeg(
             "-movflags", "+faststart",
             str(output_path),
         ]
-        return run_ffmpeg_command(command).returncode == 0, 1080, 1920
+        return _encode(command), 1080, 1920
 
     # Default "vertical": face-aware for low webcams and calls, tracked crop
     # for a well-framed closeup, blurred full-frame fit for content shots.
@@ -2983,7 +3003,7 @@ def render_reframed_clip_ffmpeg(
             "-movflags", "+faststart",
             str(output_path),
         ]
-        return run_ffmpeg_command(command).returncode == 0, 1080, 1920
+        return _encode(command), 1080, 1920
 
     # For simple vertical -vf chains with a lower short-side cap (e.g. 720p),
     # scale directly to final_w:final_h instead of upscaling to 1080x1920,
@@ -3044,7 +3064,7 @@ def render_reframed_clip_ffmpeg(
         "-movflags", "+faststart",
         str(output_path),
     ]
-    return run_ffmpeg_command(command).returncode == 0, 1080, 1920
+    return _encode(command), 1080, 1920
 
 
 def _render_fx_chain(
