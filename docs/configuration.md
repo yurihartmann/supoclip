@@ -92,7 +92,14 @@ In most cases, edit `.env` and then rebuild or restart the stack.
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `TRANSCRIPTION_PROVIDER` | No (`assemblyai`) | Selects transcription backend: `assemblyai`, `soniox`, `whisper`, or `youtube_captions` |
+| `TRANSCRIPTION_PROVIDER` | No (`local`) | Selects transcription backend: `local` (local Whisper), `openrouter`, `assemblyai`, `soniox`, `whisper`, or `youtube_captions` |
+| `OPENROUTER_API_KEY` | When `openrouter` | Bearer token for `POST /api/v1/audio/transcriptions`. Same key as OpenRouter chat models |
+| `OPENROUTER_STT_MODEL` | No (`openai/whisper-large-v3-turbo`) | Speech model. `openai/whisper-large-v3` is the larger alternative. Both return word and segment timestamps |
+| `OPENROUTER_STT_PROVIDER_ORDER` | No (empty) | Comma-separated `provider.order` slugs, such as `groq,deepinfra/us`. Empty leaves routing to OpenRouter |
+| `OPENROUTER_STT_CHUNK_SECONDS` | No (`600`) | Length of each audio slice sent to OpenRouter |
+| `OPENROUTER_STT_TIMEOUT_SECONDS` | No (`120`) | HTTP timeout for one slice |
+| `OPENROUTER_STT_CONCURRENCY` | No (`2`) | How many slices are transcribed at once |
+| `TRANSCRIPTION_FALLBACK_TO_LOCAL` | No (`true`) | After OpenRouter retries fail, transcribe the whole job with local Whisper |
 | `ASSEMBLY_AI_API_KEY` | When `assemblyai` | Enables word-level transcription and speaker diarization via AssemblyAI |
 | `SONIOX_API_KEY` | When `soniox` | Enables word-level transcription and speaker diarization via Soniox Async API |
 
