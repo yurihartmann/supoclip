@@ -317,10 +317,16 @@ describe("task page workflows", () => {
     expect(screen.getByRole("tablist", { name: "Sort clips" })).toBeInTheDocument();
   });
 
-  it("names a podcast cut and its target length", async () => {
-    serve(task({ status: "processing", clip_length: "podcast", target_minutes: 15, output_format: "original" }), []);
+  it("names a long cut and its target length", async () => {
+    serve(task({ status: "processing", clip_length: "long_form", target_minutes: 15, output_format: "original" }), []);
     renderPage();
-    expect(await screen.findByTestId("podcast-length")).toHaveTextContent("Podcast · 15 min");
+    expect(await screen.findByTestId("long-form-length")).toHaveTextContent("Long cut · 15 min");
+  });
+
+  it("keeps the long-cut label for a task saved as podcast", async () => {
+    serve(task({ status: "processing", clip_length: "podcast", target_minutes: 12, output_format: "original" }), []);
+    renderPage();
+    expect(await screen.findByTestId("long-form-length")).toHaveTextContent("Long cut · 12 min");
   });
 
   it("shows a recap as one hero video", async () => {

@@ -338,7 +338,7 @@ Based on SupoClip. [Original repository](https://github.com/FujiwaraChoki/supocl
 ### Clip length
 
 `supoclip_create_clip_task` accepts `clip_length`: `auto` (default, 15–60s),
-`short` (15–30s), `medium` (30–60s), `long` (1–2 min), or `podcast`.
+`short` (15–30s), `medium` (30–60s), `long` (1–2 min), or `long_form`.
 `auto` / `short` / `medium` / `long` are unchanged. Removing pauses and filler
 words can shorten those finished clips. For a series the short presets set each
 part's length (auto 45–150s, short 30–60s, medium 45–90s, long 90–175s); for a
@@ -346,13 +346,15 @@ recap or trailer they set the total (recap: auto scales with the video, short
 ~45s, medium ~75s, long ~2 min; trailer: auto ~30s, short ~20s, medium ~40s,
 long ~1 min).
 
-`podcast` asks for one horizontal excerpt of a complete topic (a beginning, a
-development and a conclusion) instead of a Short. Pass `target_minutes` from
-1 to 20 (default 12). The cut keeps the source frame (`output_format` is
-`original`; a vertical layout is rejected). It is highlights-only. Burned-in
-captions, pause cuts and filler cuts stay off unless you pass them, so a single
-range can be an ffmpeg stream copy. Set `add_subtitles=true` when you want
-captions burned in (a cheap encode on CPU, much slower than the copy).
+`long_form` asks for one horizontal excerpt of a complete topic or section (a
+beginning, a development and a conclusion) from any kind of video, instead of a
+Short. Pass `target_minutes` from 1 to 20 (default 12). The cut keeps the source
+frame (`output_format` is `original`; a vertical layout is rejected). It is
+highlights-only. `podcast` is still accepted as a deprecated alias and is sent
+as `long_form`. Burned-in captions, pause cuts and filler cuts stay off unless
+you pass them, so a single range can be an ffmpeg stream copy. Set
+`add_subtitles=true` when you want captions burned in (a cheap encode on CPU,
+much slower than the copy).
 
 ### Part of a long video
 

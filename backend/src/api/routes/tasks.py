@@ -99,10 +99,10 @@ from ...stream_source import (
 from ...source_status import POST_LIVE, detail_for_state, live_source_detail, live_state
 from ...font_registry import is_font_accessible
 from ...clip_duration import (
-    is_podcast_length,
+    is_long_form_length,
     normalize_clip_length,
     parse_task_clip_request,
-    podcast_output_format,
+    long_form_output_format,
 )
 from ...clip_cleanup import (
     new_task_cleanup_settings,
@@ -1332,8 +1332,8 @@ async def _create_task(
             )
         if requested_range is not None or data.get("workflow") not in (None, "highlights") or data.get("instructions"):
             raise HTTPException(status_code=422, detail="A free preview makes highlights from a whole video.")
-        if data.get("clip_length") == "podcast":
-            raise HTTPException(status_code=422, detail="A free preview makes short highlights, not a podcast cut.")
+        if is_long_form_length(data.get("clip_length")):
+            raise HTTPException(status_code=422, detail="A free preview makes short highlights, not a long cut.")
 
     # Get font options
     font_options = data.get("font_options", {})
@@ -1356,26 +1356,26 @@ async def _create_task(
         raise HTTPException(status_code=422, detail=str(exc)) from None
     clip_length = clip_request.clip_length
     target_minutes = clip_request.target_minutes
-    if is_podcast_length(clip_length):
+    if is_long_form_length(clip_length):
         try:
-            output_format = podcast_output_format(data.get("output_format"))
+            output_format = long_form_output_format(data.get("output_format"))
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
     else:
         output_format = data.get("output_format", "vertical")
         if output_format not in VALID_OUTPUT_FORMATS:
             output_format = "vertical"
-    add_subtitles = data.get("add_subtitles", False if is_podcast_length(clip_length) else True)
+    add_subtitles = data.get("add_subtitles", False if is_long_form_length(clip_length) else True)
     if not isinstance(add_subtitles, bool):
-        add_subtitles = not is_podcast_length(clip_length)
+        add_subtitles = not is_long_form_length(clip_length)
     try:
-        workflow_spec = parse_workflow_request(data, "auto" if is_podcast_length(clip_length) else clip_length)
+        workflow_spec = parse_workflow_request(data, "auto" if is_long_form_length(clip_length) else clip_length)
     except WorkflowRequestError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.to_detail()) from None
-    if is_podcast_length(clip_length) and workflow_spec.workflow != "highlights":
+    if is_long_form_length(clip_length) and workflow_spec.workflow != "highlights":
         raise HTTPException(
             status_code=422,
-            detail="Podcast clips are highlights. Series, topic, recap and trailer keep their own lengths.",
+            detail="Long cuts are highlights. Series, topic, recap and trailer keep their own lengths.",
         )
     if requested_range is not None and not workflow_supports_range(workflow_spec.workflow):
         raise HTTPException(status_code=422, detail=SourceRangeError(
@@ -1399,10 +1399,10 @@ async def _create_task(
         raise _dynamic_edits_not_available()
     if fx_requested and preview:
         raise HTTPException(status_code=422, detail="A free preview doesn't include dynamic edits.")
-    if fx_requested and is_podcast_length(clip_length):
+    if fx_requested and is_long_form_length(clip_length):
         raise HTTPException(
             status_code=422,
-            detail="Podcast cuts keep the original frame and skip dynamic edits.",
+            detail="Long cuts keep the original frame and skip dynamic edits.",
         )
     # With dynamic edits, an in-flight task for the same video is the same job only
     # if it was made with the same style and caption template. Without them, an
@@ -1437,7 +1437,7 @@ async def _create_task(
         requested_range = RequestedRange(float(live_capture.window.start), float(live_capture.window.end))
     workflow_options = workflow_spec.options.to_json()
     cleanup_input = data
-    if is_podcast_length(clip_length):
+    if is_long_form_length(clip_length):
         # A multi-range cleanup forces a re-encode. Omitted toggles keep one range
         # so the cut can be a stream copy. An explicit true still cleans up.
         cleanup_input = dict(data)
@@ -1498,8 +1498,8 @@ async def _create_task(
         source_key = await source_key_for_url(db, user_id, raw_source["url"].strip())
         if source_key and requested_range is not None:
             source_key = f"{source_key}|range:{requested_range.key()}"
-        if source_key and is_podcast_length(clip_length):
-            source_key = f"{source_key}|podcast:{target_minutes}"
+        if source_key and is_long_form_length(clip_length):
+            source_key = f"{source_key}|long_form:{target_minutes}"
         if source_key:
             existing = await TaskRepository.find_active_source_task(
                 db, user_id, source_key, team_id=team_id,

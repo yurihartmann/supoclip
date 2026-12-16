@@ -51,7 +51,7 @@ async def test_process_video_complete_uses_fallback_when_ai_selects_no_segments(
     ):
         return "[00:00 - 00:01] hello"
 
-    async def fake_analyze_transcript(_transcript, clip_signals=None, performance_context=None, clip_length="auto", *, source_duration=None):
+    async def fake_analyze_transcript(_transcript, clip_signals=None, performance_context=None, clip_length="auto", *, source_duration=None, target_minutes=None):
         assert source_duration == 42.0
         return _EmptyAnalysis()
 

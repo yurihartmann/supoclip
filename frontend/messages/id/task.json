@@ -139,7 +139,7 @@
   "clipOf": "Clip {current} dari {total}",
   "leavePage": "Kamu boleh meninggalkan halaman ini — clip-mu akan menunggu di pustaka.",
   "sourceLength": "Video sumber {duration}",
-  "podcastCut": "Podcast · {minutes} mnt",
+  "longFormCut": "Potongan panjang · {minutes} mnt",
   "percentComplete": "{progress}% selesai",
   "transcript": {
     "heading": "Transkrip",

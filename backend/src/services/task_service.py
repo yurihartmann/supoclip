@@ -54,9 +54,9 @@ from ..source_range import SourceRange, media_duration, public_range_fields
 from ..youtube_source import load_time_map, localize_segment, restore_clip_timeline, transcript_source_for
 from ..clip_cleanup import normalize_clip_cleanup_settings
 from ..clip_duration import (
-    PODCAST_CLIP_LENGTH,
+    LONG_FORM_CLIP_LENGTH,
     clip_duration,
-    is_podcast_length,
+    is_long_form_length,
     stored_target_minutes,
     validate_clip_length,
 )
@@ -217,11 +217,12 @@ class TaskService(ClipEditingMixin):
 
         The source and transcript do not depend on the preset, so other presets
         store only their analysis under a derived key and share the rest.
-        A podcast target has its own row so 10 minutes and 15 minutes do not share a plan.
+        A long-cut target has its own row so 10 minutes and 15 minutes do not share a plan.
+        ``podcast`` and ``long_form`` share that row.
         """
-        if is_podcast_length(clip_length):
-            minutes = stored_target_minutes(PODCAST_CLIP_LENGTH, target_minutes)
-            payload = f"{cache_key}|length:podcast|target:{minutes}"
+        if is_long_form_length(clip_length):
+            minutes = stored_target_minutes(LONG_FORM_CLIP_LENGTH, target_minutes)
+            payload = f"{cache_key}|length:{LONG_FORM_CLIP_LENGTH}|target:{minutes}"
             return hashlib.sha256(payload.encode("utf-8")).hexdigest()
         if validate_clip_length(clip_length) == "auto":
             return cache_key
@@ -928,7 +929,7 @@ class TaskService(ClipEditingMixin):
             clip_concurrency = max(
                 1, int(getattr(self.config, "clip_render_concurrency", 2))
             )
-            if is_podcast_length(clip_length):
+            if is_long_form_length(clip_length):
                 # One 10–20 minute encode at a time on a CPU box.
                 clip_concurrency = 1
 
@@ -938,7 +939,7 @@ class TaskService(ClipEditingMixin):
                 render_segment = localize_segment(seg, time_map) if time_map else seg
                 # A planned output carries its own cap (a 90s recap is not cut at 60s).
                 duration_bounds = clip_duration(
-                    clip_length, target_minutes if is_podcast_length(clip_length) else None
+                    clip_length, target_minutes if is_long_form_length(clip_length) else None
                 )
                 max_clip_seconds = (
                     float(seg["max_seconds"])

@@ -257,7 +257,7 @@ class Config:
             os.getenv("QUEUED_TASK_TIMEOUT_SECONDS", "180")
         )
         # Wall clock for one video job. A CPU Whisper "small" pass over a long
-        # episode needs more than the old 3 hour cap. The sweep below stays
+        # video needs more than the old 3 hour cap. The sweep below stays
         # above this so a live job is not marked failed while it is still running.
         self.video_job_timeout_seconds = max(
             3600, self._get_int_env("VIDEO_JOB_TIMEOUT_SECONDS", 21600)
@@ -269,14 +269,21 @@ class Config:
             self.video_job_timeout_seconds + 3600,
             int(os.getenv("PROCESSING_TASK_TIMEOUT_SECONDS", "28800")),
         )
-        # Podcast cuts: how many excerpts to keep, and how long the windowed
-        # analysis may run. Short presets do not read these.
-        self.podcast_max_clips = max(1, min(5, self._get_int_env("PODCAST_MAX_CLIPS", 3)))
-        self.podcast_analysis_timeout_seconds = max(
-            600, self._get_int_env("PODCAST_ANALYSIS_TIMEOUT_SECONDS", 3600)
+        # Long cuts: how many excerpts to keep, and how long the windowed
+        # analysis may run. Short presets do not read these. PODCAST_* is the
+        # deprecated name, used only when the LONG_CUT_* variable is unset.
+        self.long_cut_max_clips = max(1, min(5, self._get_int_env_alias(
+            "LONG_CUT_MAX_CLIPS", "PODCAST_MAX_CLIPS", 3
+        )))
+        self.long_cut_analysis_timeout_seconds = max(
+            600, self._get_int_env_alias(
+                "LONG_CUT_ANALYSIS_TIMEOUT_SECONDS", "PODCAST_ANALYSIS_TIMEOUT_SECONDS", 3600
+            )
         )
-        self.podcast_analysis_concurrency = max(
-            1, min(4, self._get_int_env("PODCAST_ANALYSIS_CONCURRENCY", 2))
+        self.long_cut_analysis_concurrency = max(
+            1, min(4, self._get_int_env_alias(
+                "LONG_CUT_ANALYSIS_CONCURRENCY", "PODCAST_ANALYSIS_CONCURRENCY", 2
+            ))
         )
         # Encode budget for a long original-frame cut: realtime factor times the
         # clip, plus a few minutes, never above the ceiling. Short clips stay
@@ -630,6 +637,15 @@ class Config:
             return int(os.getenv(name, str(default)))
         except (TypeError, ValueError):
             return default
+
+    @classmethod
+    def _get_int_env_alias(cls, name: str, legacy_name: str, default: int) -> int:
+        """Read ``name``. When it is unset, read the deprecated ``legacy_name``."""
+        if os.getenv(name) is not None:
+            return cls._get_int_env(name, default)
+        if os.getenv(legacy_name) is not None:
+            return cls._get_int_env(legacy_name, default)
+        return default
 
     @staticmethod
     def _get_float_env(name: str, default: float) -> float:
