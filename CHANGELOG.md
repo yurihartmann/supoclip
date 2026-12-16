@@ -6,7 +6,7 @@ Add a line here when a pull request changes something a user can see. Use **New*
 
 ## 2026-12-16
 
-- **Improved:** The long horizontal cut is a general option, not a podcast mode. On Highlights, choose Long cut (Corte longo) and set the length in minutes (1–20, default 12). The API value is `long_form`. A task made this way is labelled Long cut · N min. `podcast` is still accepted. Short, medium, long and auto clips are unchanged. ([#2](https://github.com/yurihartmann/supoclip/pull/2))
+- **Improved:** The long horizontal cut is a general option, not a podcast mode. On Highlights, choose Long cut (Corte longo) and set the length in minutes (1–20, default 12). The API value is `long_form`. A task made this way is labelled Long cut · N min. `podcast` is still accepted. Short, medium, long and auto clips are unchanged. ([#3](https://github.com/yurihartmann/supoclip/pull/3))
 
 ## 2026-12-15
 
