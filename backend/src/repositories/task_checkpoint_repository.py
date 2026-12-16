@@ -22,10 +22,10 @@ def checkpoint_input_key(url: str, source_type: str, processing_mode: str,
         "transcription_language": getattr(config, "transcription_language", ""),
         "whisper_model": getattr(config, "whisper_model", ""),
     }
-    if clip_length == "podcast":
+    if clip_length in ("long_form", "podcast"):
         from ..clip_duration import stored_target_minutes
 
-        inputs["target_minutes"] = stored_target_minutes("podcast", target_minutes)
+        inputs["target_minutes"] = stored_target_minutes(clip_length, target_minutes)
     # Preserve deployed keys for existing retries on the default models.
     profile = transcription_profile(config, processing_mode)
     if (profile["provider"] == "assemblyai" and profile["model"] == "universal-2") or (

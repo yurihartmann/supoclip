@@ -32,7 +32,7 @@ from ..video_utils import (
 )
 from ..stream_transfer import run_stream_download
 from ..utils.async_helpers import run_in_thread
-from ..clip_duration import clip_duration, is_podcast_length, normalize_clip_length, stored_target_minutes
+from ..clip_duration import clip_duration, is_long_form_length, normalize_clip_length, stored_target_minutes
 from ..media.common import MAX_RENDERED_CLIP_SECONDS
 from ..clip_cleanup import normalize_clip_cleanup_settings
 from ..broll import broll_overlays_for, shift_broll_placements
@@ -225,10 +225,10 @@ _MARKER_TAKE_OVER = (
 
 
 def _edit_duration_cap(metadata: dict) -> float:
-    """Render cap for a clip edit. Podcast cuts keep their long window."""
+    """Render cap for a clip edit. Long cuts keep their long window."""
     length = normalize_clip_length((metadata or {}).get("clip_length"))
     minutes = stored_target_minutes(length, (metadata or {}).get("target_minutes"))
-    return float(clip_duration(length, minutes if is_podcast_length(length) else None).maximum)
+    return float(clip_duration(length, minutes if is_long_form_length(length) else None).maximum)
 
 
 def fx_clip_job_key(job_id: str) -> str:
@@ -2392,7 +2392,7 @@ class ClipEditingMixin:
             "clip_length": clip_length,
             **(
                 {"target_minutes": stored_target_minutes(clip_length, parsed.get("target_minutes"))}
-                if is_podcast_length(clip_length) else {}
+                if is_long_form_length(clip_length) else {}
             ),
             **normalize_clip_cleanup_settings(
                 parsed.get("cut_long_pauses"),

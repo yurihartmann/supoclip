@@ -479,11 +479,11 @@ describe("when workflows are enabled", () => {
     expect(body.clip_length).toBe("auto");
   });
 
-  it("sends a podcast cut in the original frame without saving it as the default", async () => {
+  it("sends a long cut in the original frame without saving it as the default", async () => {
     await renderHome();
     pick(/Highlights/);
     openSection(/Clip length/);
-    fireEvent.click(screen.getByRole("radio", { name: "Podcast" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Long cut" }));
     const minutes = screen.getByLabelText("Target length (minutes)");
     expect(minutes).toHaveValue(12);
     expect(screen.getByText(/long horizontal cut/i)).toBeInTheDocument();
@@ -504,7 +504,7 @@ describe("when workflows are enabled", () => {
 
     const body = await submit("Generate clips");
     expect(body).toMatchObject({
-      clip_length: "podcast",
+      clip_length: "long_form",
       target_minutes: 15,
       output_format: "original",
       add_subtitles: false,

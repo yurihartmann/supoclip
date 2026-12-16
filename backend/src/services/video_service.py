@@ -103,7 +103,7 @@ from ..ai import (
     short_source_speech_bounds,
 )
 from ..clip_openings import OPENING_HOOK_PENALTY, opening_text_issue, review_opening
-from ..clip_duration import clip_duration, is_podcast_length
+from ..clip_duration import clip_duration, is_long_form_length
 from ..transcription_profile import transcription_profile
 from ..config import get_config
 from ..workflows.contracts import PlanCache, PlanContext, WorkflowResult, WorkflowSpec
@@ -729,7 +729,7 @@ class VideoService:
         if index is None:
             return segments
         bounds = clip_duration(
-            clip_length, target_minutes if is_podcast_length(clip_length) else None
+            clip_length, target_minutes if is_long_form_length(clip_length) else None
         )
         requests: List[Dict[str, Any]] = []
         resolved: Dict[int, tuple[int, int]] = {}
@@ -753,7 +753,7 @@ class VideoService:
             request = edge_review_request(
                 index, units[0], units[1], number,
                 title=str(segment.get("hook_title") or ""), about=str(segment.get("reasoning") or "")[:400])
-            if is_podcast_length(clip_length):
+            if is_long_form_length(clip_length):
                 request["long_form"] = True
             requests.append(request)
         if not requests:
@@ -806,7 +806,7 @@ class VideoService:
         list is re-sorted so the demoted clip no longer leads.
         """
         min_duration = clip_duration(
-            clip_length, target_minutes if is_podcast_length(clip_length) else None
+            clip_length, target_minutes if is_long_form_length(clip_length) else None
         ).minimum
         # "Mas...", "Pero...", "Dar..." lean on the line before as "But..." does.
         language = (transcript_data or {}).get("language_code") if isinstance(transcript_data, dict) else None
@@ -2273,11 +2273,11 @@ class VideoService:
             # A heuristic must never fail the task; keep the AI's openings.
             logger.exception("Opening review failed; keeping the selected openings")
 
-        if is_podcast_length(clip_length):
-            clip_limit = max(1, int(getattr(runtime_config, "podcast_max_clips", 3)))
+        if is_long_form_length(clip_length):
+            clip_limit = max(1, int(getattr(runtime_config, "long_cut_max_clips", 3)))
         else:
             clip_limit = max_final_clips_for_duration(file_duration, runtime_config.max_clips)
-        if processing_mode == "fast" and not is_podcast_length(clip_length):
+        if processing_mode == "fast" and not is_long_form_length(clip_length):
             clip_limit = min(clip_limit, runtime_config.fast_mode_max_clips)
         if max_clips is not None:
             # The creator's count replaces the length-based default, up to the server's limit.
@@ -2305,7 +2305,7 @@ class VideoService:
             fallback_target = (
                 runtime_config.clip_duration if clip_length == "auto"
                 else clip_duration(
-                    clip_length, target_minutes if is_podcast_length(clip_length) else None
+                    clip_length, target_minutes if is_long_form_length(clip_length) else None
                 ).ideal_minimum
             )
             fallback = VideoService._build_fallback_segment(
@@ -2323,7 +2323,7 @@ class VideoService:
                 )
             segments_json = [fallback]
 
-        if is_podcast_length(clip_length):
+        if is_long_form_length(clip_length):
             cap = clip_duration(clip_length, target_minutes).maximum
             for segment in segments_json:
                 segment["max_seconds"] = cap

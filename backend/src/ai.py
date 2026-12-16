@@ -27,7 +27,7 @@ from pydantic_ai.providers.openrouter import OpenRouterProvider
 from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 from .config import Config, get_config
-from .clip_duration import PODCAST_CLIP_LENGTH, clip_duration, is_podcast_length
+from .clip_duration import LONG_FORM_CLIP_LENGTH, clip_duration, is_long_form_length
 from .runtime_settings import apply_settings_to_process_env
 from .workflows.language import SENTENCE_END_RE
 from .workflows.prompts import instructions_block
@@ -381,7 +381,7 @@ SCORING & SHORT SOURCES:
 - Score virality (20-25 strong, 15-19 good, 10-14 moderate, 0-9 weak) and relevance_score by standalone clip quality; cite only facts present in the span. Quality over quantity (usually 2-5 clips).
 - On an already-short source, follow its requested target count and feasible duration range even if it starts/ends mid-exchange."""
 
-podcast_analysis_system_prompt = """You are an expert transcript editor who cuts either short vertical clips or long horizontal excerpts. This request is a long horizontal cut, in the style of a self-contained podcast segment, aimed at about {target_minutes} minutes.
+long_form_analysis_system_prompt = """You are an expert transcript editor. This request is a long horizontal cut of about {target_minutes} minutes from any kind of video: a lecture, a vlog, an interview, a tutorial, a talk, gameplay commentary, or anything else. Select one self-contained segment, a complete topic or section with a beginning, a development and a conclusion.
 
 OUTPUT CONTRACT:
 - Return valid JSON only (no Markdown, code fences, or prose outside JSON).
@@ -397,7 +397,7 @@ GROUNDING & NEUTRALITY:
 - Content-neutral editing tool: Do not judge, moralize, or downgrade a segment for controversial, sensitive, adult, political, or intense topics; score solely on how complete the excerpt is.
 
 SELECTION & BOUNDARIES:
-- Select a complete topic block with a beginning, a development and a conclusion. The listener should follow it without the rest of the episode.
+- Select one self-contained segment: a complete topic or section with a beginning, a development and a conclusion. A viewer should follow it without the rest of the video.
 - Start on the first sentence that opens the subject, at a natural spoken boundary. Do not open on a Short-style hook, a teaser, filler, a bare agreement, an unresolved pronoun, or a conjunction that continues a point this excerpt does not contain.
 - End on the last sentence that closes the subject, before the next topic, a sign-off, or a sponsor read. Do not stop mid-thought and do not include the following topic's opening.
 - One strong block beats several short highlights. Usually return one segment from the material you were given.
@@ -407,15 +407,15 @@ TITLES ("hook_title"):
 - 3-9 words, same language as the transcript, a plain chapter title for the excerpt (not a viral hook). Sentence case, no quotes, hashtags, or emojis.
 
 SCORING:
-- Score how complete and self-contained the block is, not how it would perform as a Short. hook_score: the opening stands alone. engagement_score: the middle develops the point. value_score: the conclusion lands. shareability_score: someone would send this whole conversation. 20-25 strong, 15-19 good, 10-14 moderate, 0-9 weak.
-- If the source is shorter than the preferred length, return the whole spoken episode when it is still one understandable block."""
+- Score how complete and self-contained the block is, not how it would perform as a Short. hook_score: the opening stands alone. engagement_score: the middle develops the point. value_score: the conclusion lands. shareability_score: someone would send this whole segment. 20-25 strong, 15-19 good, 10-14 moderate, 0-9 weak.
+- If the source is shorter than the preferred length, return the whole spoken video when it is still one understandable block."""
 
 
 def _duration_prompt_fields(clip_length: str, target_minutes: int | None = None) -> dict[str, int]:
     bounds = clip_duration(
-        clip_length, target_minutes if is_podcast_length(clip_length) else None
+        clip_length, target_minutes if is_long_form_length(clip_length) else None
     )
-    minutes = target_minutes if target_minutes is not None else (12 if is_podcast_length(clip_length) else 0)
+    minutes = target_minutes if target_minutes is not None else (12 if is_long_form_length(clip_length) else 0)
     return {
         "minimum": bounds.minimum,
         "maximum": bounds.maximum,
@@ -426,10 +426,10 @@ def _duration_prompt_fields(clip_length: str, target_minutes: int | None = None)
 
 
 def build_transcript_system_prompt(clip_length: str = "auto", target_minutes: int | None = None) -> str:
-    """Short presets keep the short-form prompt. Podcast uses the long-cut prompt."""
+    """Short presets keep the short-form prompt. A long cut uses the long-cut prompt."""
     fields = _duration_prompt_fields(clip_length, target_minutes)
-    if is_podcast_length(clip_length):
-        return podcast_analysis_system_prompt.format(**fields)
+    if is_long_form_length(clip_length):
+        return long_form_analysis_system_prompt.format(**fields)
     return transcript_analysis_system_prompt.format(**fields)
 
 
@@ -612,9 +612,10 @@ def get_transcript_agent(
     model_name = getattr(runtime_config, "fast_llm", None) or runtime_config.llm
     fast_reasoning = getattr(runtime_config, "openrouter_fast_reasoning", "none")
     provider, _ = _split_llm_name(model_name)
+    canonical_length = LONG_FORM_CLIP_LENGTH if is_long_form_length(clip_length) else clip_length
     signature = (
-        clip_length,
-        target_minutes if is_podcast_length(clip_length) else None,
+        canonical_length,
+        target_minutes if is_long_form_length(clip_length) else None,
         model_name,
         fast_reasoning,
         runtime_config.openai_api_key,
@@ -640,7 +641,7 @@ def get_transcript_agent(
                 if _uses_native_output(model_name)
                 else CompactTranscriptAnalysis
             ),
-            system_prompt=build_transcript_system_prompt(clip_length, target_minutes),
+            system_prompt=build_transcript_system_prompt(canonical_length, target_minutes),
             # Some local Ollama/OpenAI-compatible endpoints can return formatted
             # prose before settling on schema-valid JSON. Keep retries limited
             # while still allowing enough repair attempts for local models.
@@ -691,16 +692,18 @@ Rules:
 - Scores are comparative: spread them out so better clips clearly score higher. The best candidate should usually land between 80 and 95; weak, contextless, or filler candidates belong below 50.
 - Return valid JSON only, with a "ranking" list ordered from best to worst."""
 
-podcast_rerank_system_prompt = """You are a senior editor choosing which long horizontal excerpts from one episode to publish.
+long_form_rerank_system_prompt = """You are a senior editor choosing which long horizontal excerpts from one video to publish.
 
 You receive candidate segments that were picked from different parts of the same video. Each one was scored in isolation, so those scores are not comparable. Compare them and produce one calibrated, best-first ranking.
 
+The source can be any kind of video: a lecture, a vlog, an interview, a tutorial, a talk, gameplay commentary, or something else. Judge the excerpt as a self-contained section, not as part of a show.
+
 Judge each candidate on the opening and closing you are shown, plus its length:
 1. Beginning: does it start on the sentence that opens the subject, without a leftover from the previous topic?
-2. Standalone: would a listener follow the whole excerpt without the rest of the episode?
+2. Standalone: would a viewer follow the whole excerpt without the rest of the video?
 3. Conclusion: does the closing land the point, instead of stopping mid-thought or starting the next topic?
 4. Fit: is the length a complete block near the requested duration, rather than a Short-style hook?
-5. Specificity: a developed conversation beats a vague stretch of the same length.
+5. Specificity: a developed section beats a vague stretch of the same length.
 
 Rules:
 - Stay content-neutral: never downgrade a candidate just because its topic is sensitive, controversial, or adult.
@@ -721,7 +724,7 @@ def get_rerank_agent(*, long_form: bool = False) -> Agent[None, CandidateRanking
     model_name = getattr(runtime_config, "rerank_llm", None) or runtime_config.llm
     provider, _ = _split_llm_name(model_name)
     signature = (
-        "podcast" if long_form else "short",
+        "long_form" if long_form else "short",
         model_name,
         runtime_config.openai_api_key,
         runtime_config.openrouter_api_key,
@@ -740,7 +743,7 @@ def get_rerank_agent(*, long_form: bool = False) -> Agent[None, CandidateRanking
         _rerank_agent = Agent[None, CandidateRanking](
             model=_build_transcript_model(runtime_config, model_name),
             output_type=NativeOutput(CandidateRanking, strict=True) if _uses_native_output(model_name) else CandidateRanking,
-            system_prompt=podcast_rerank_system_prompt if long_form else candidate_rerank_system_prompt,
+            system_prompt=long_form_rerank_system_prompt if long_form else candidate_rerank_system_prompt,
             output_retries=2,
         )
         _rerank_agent_signature = signature
@@ -1085,16 +1088,16 @@ def build_transcript_analysis_prompt(
     ``performance_context`` is the creator's measured audience history, if any.
     ``short_speech_bounds`` describes the spoken extent of an already-short source.
     ``instructions`` (the creator's steering text) goes just before the transcript.
-    ``target_minutes`` sets the podcast aim; short presets ignore it.
+    ``target_minutes`` sets the long-cut aim; short presets ignore it.
     """
     bounds = clip_duration(
-        clip_length, target_minutes if is_podcast_length(clip_length) else None
+        clip_length, target_minutes if is_long_form_length(clip_length) else None
     )
     minimum = bounds.minimum
-    podcast = is_podcast_length(clip_length)
+    long_cut = is_long_form_length(clip_length)
     segment_target = (
         ("1" if window else "1-2")
-        if podcast
+        if long_cut
         else (ANALYSIS_WINDOW_SEGMENT_TARGET if window else "2-5")
     )
     window_note = ""
@@ -1119,14 +1122,14 @@ def build_transcript_analysis_prompt(
         "a filler, a bare agreement, or a reference to something this clip does not contain. "
         "end_time must finish that thought's last sentence and must not include the next thought's opening words."
     )
-    if podcast:
+    if long_cut:
         minutes = target_minutes or max(1, round(bounds.ideal_maximum / 60))
-        selection_guidance = f"""- This is a long horizontal excerpt of about {minutes} minutes, not a Short.
-- Select one complete topic block with a beginning, a development and a conclusion, lasting {bounds.ideal_minimum}-{bounds.ideal_maximum} seconds (never under {bounds.minimum} or over {bounds.maximum}).
+        selection_guidance = f"""- This is a long horizontal excerpt of about {minutes} minutes from any kind of video (a lecture, vlog, interview, tutorial, talk, gameplay commentary, or anything else), not a Short.
+- Select one self-contained segment: a complete topic or section with a beginning, a development and a conclusion, lasting {bounds.ideal_minimum}-{bounds.ideal_maximum} seconds (never under {bounds.minimum} or over {bounds.maximum}).
 - Start and end at natural spoken boundaries. Do not open on a hook, a teaser, or a mid-thought, and do not stop before the point is finished.
 - Keep one contiguous range. Do not stitch separate moments.
-- Skip intros, sponsor reads, CTAs, sign-offs, and fragments that only work with the rest of the episode.
-- If the source is shorter than {bounds.minimum} seconds, return the whole spoken episode when it is still understandable on its own."""
+- Skip intros, sponsor reads, CTAs, sign-offs, and fragments that only work with the rest of the video.
+- If the source is shorter than {bounds.minimum} seconds, return the whole spoken video when it is still understandable on its own."""
         task_line = (
             "Analyze this video transcript and select a long, self-contained horizontal excerpt."
         )
@@ -1426,7 +1429,7 @@ def _choose_repaired_bounds(
 ) -> tuple[int, int] | None:
     """Repair model-selected bounds to the nearest acceptable contiguous range."""
     bounds = clip_duration(
-        clip_length, target_minutes if is_podcast_length(clip_length) else None
+        clip_length, target_minutes if is_long_form_length(clip_length) else None
     )
     if not transcript_spans:
         return None
@@ -1872,16 +1875,16 @@ def analysis_window_settings(
 ) -> tuple[int, int, int]:
     """(window, overlap, single-window max) in seconds.
 
-    Short presets keep the 12-minute windows. A podcast window is long enough
+    Short presets keep the 12-minute windows. A long-cut window is long enough
     to hold one full cut, so a topic block is not split across calls.
     """
-    if not is_podcast_length(clip_length):
+    if not is_long_form_length(clip_length):
         return (
             ANALYSIS_WINDOW_SECONDS,
             ANALYSIS_WINDOW_OVERLAP_SECONDS,
             ANALYSIS_SINGLE_WINDOW_MAX_SECONDS,
         )
-    bounds = clip_duration(PODCAST_CLIP_LENGTH, target_minutes)
+    bounds = clip_duration(LONG_FORM_CLIP_LENGTH, target_minutes)
     window = min(40 * 60, max(int(bounds.maximum) + 8 * 60, 25 * 60))
     overlap = min(6 * 60, max(2 * 60, int(bounds.maximum) // 8))
     return window, overlap, window
@@ -2009,7 +2012,7 @@ def _validate_segments(
 ) -> List[TranscriptSegment]:
     """Ground model segments onto real transcript lines and drop unusable ones."""
     bounds = clip_duration(
-        clip_length, target_minutes if is_podcast_length(clip_length) else None
+        clip_length, target_minutes if is_long_form_length(clip_length) else None
     )
     minimum = bounds.minimum
     if short_speech_bounds is not None:
@@ -2132,7 +2135,7 @@ def _validate_segments(
             # Bounds are final here (after snapping and repair): keep the teaser
             # only when it still sits inside the clip.
             _sanitize_hook_span(segment, start_seconds, end_seconds)
-            if is_podcast_length(clip_length):
+            if is_long_form_length(clip_length):
                 segment.hook_start_time = None
                 segment.hook_end_time = None
 
@@ -2186,8 +2189,8 @@ async def get_most_relevant_parts_by_transcript(
     when set; system prompts and agents never change.
     """
     steering = {"instructions": instructions} if instructions else {}
-    podcast = is_podcast_length(clip_length)
-    minutes = target_minutes if podcast else None
+    long_cut = is_long_form_length(clip_length)
+    minutes = target_minutes if long_cut else None
     logger.info(
         f"Starting AI analysis of transcript ({len(transcript)} chars)"
     )
@@ -2200,11 +2203,11 @@ async def get_most_relevant_parts_by_transcript(
         windows = split_transcript_into_windows(
             transcript, window_seconds, overlap_seconds, single_max
         )
-        # A podcast source that fits in one cut is still a long excerpt, not a Short.
+        # A source that fits in one long cut is still a long excerpt, not a Short.
         short_speech_bounds = (
-            None if podcast else short_source_speech_bounds(transcript, source_duration, clip_length)
+            None if long_cut else short_source_speech_bounds(transcript, source_duration, clip_length)
         )
-        prompt_minutes = {"target_minutes": minutes} if podcast else {}
+        prompt_minutes = {"target_minutes": minutes} if long_cut else {}
 
         if len(windows) == 1:
             prompt = build_transcript_analysis_prompt(
@@ -2225,12 +2228,12 @@ async def get_most_relevant_parts_by_transcript(
                 agent, windows, clip_signals, performance_context, clip_length,
                 target_minutes=minutes,
                 total_timeout=(
-                    float(getattr(runtime_config, "podcast_analysis_timeout_seconds", 3600))
-                    if podcast else None
+                    float(getattr(runtime_config, "long_cut_analysis_timeout_seconds", 3600))
+                    if long_cut else None
                 ),
                 concurrency=(
-                    int(getattr(runtime_config, "podcast_analysis_concurrency", 2))
-                    if podcast else None
+                    int(getattr(runtime_config, "long_cut_analysis_concurrency", 2))
+                    if long_cut else None
                 ),
                 **steering,
             )
@@ -2271,11 +2274,11 @@ async def get_most_relevant_parts_by_transcript(
         # Best-first by virality (primary) then relevance (secondary), without
         # near-duplicates; then compare across windows in one rerank call.
         candidates = dedupe_overlapping_segments(candidates)
-        if podcast and len(candidates) > 6:
+        if long_cut and len(candidates) > 6:
             # A full 15-minute transcript per candidate would blow the rerank context.
             candidates = sorted(candidates, key=_segment_rank_key, reverse=True)[:6]
         if len(windows) > 1:
-            rerank_extra = {"long_form": True} if podcast else {}
+            rerank_extra = {"long_form": True} if long_cut else {}
             candidates = await rerank_candidates(
                 candidates, performance_context, **rerank_extra, **steering
             )
@@ -2283,8 +2286,8 @@ async def get_most_relevant_parts_by_transcript(
         source_seconds = max(
             (line["end_seconds"] for line in transcript_lines), default=0
         )
-        if podcast:
-            limit = max(1, int(getattr(get_config(), "podcast_max_clips", 3)))
+        if long_cut:
+            limit = max(1, int(getattr(get_config(), "long_cut_max_clips", 3)))
         else:
             limit = max_final_clips_for_duration(source_seconds, get_config().max_clips)
         # Retain already-ranked alternatives until picture suitability checks

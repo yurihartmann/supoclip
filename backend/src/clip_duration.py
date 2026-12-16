@@ -1,8 +1,9 @@
 """Task-specific clip length presets shared by selection and rendering.
 
 ``auto``, ``short``, ``medium`` and ``long`` are the short-form presets. Their
-windows are unchanged. ``podcast`` is a long horizontal cut: one self-contained
-block up to 20 minutes, aimed at ``target_minutes``.
+windows are unchanged. ``long_form`` is a long horizontal cut: one self-contained
+segment up to 20 minutes, aimed at ``target_minutes``. ``podcast`` is a
+deprecated alias of ``long_form`` (an existing automation still sends it).
 """
 
 from dataclasses import dataclass
@@ -25,11 +26,13 @@ CLIP_DURATIONS = {
     "long": ClipDuration(60, 120, 75, 110),
 }
 
-PODCAST_CLIP_LENGTH = "podcast"
-PODCAST_MIN_MINUTES = 1
-PODCAST_MAX_MINUTES = 20
-PODCAST_DEFAULT_MINUTES = 12
-PODCAST_MAX_SECONDS = 20 * 60
+LONG_FORM_CLIP_LENGTH = "long_form"
+# Accepted on input and on rows saved before the rename. Stored tasks use long_form.
+PODCAST_CLIP_LENGTH_ALIAS = "podcast"
+LONG_CUT_MIN_MINUTES = 1
+LONG_CUT_MAX_MINUTES = 20
+LONG_CUT_DEFAULT_MINUTES = 12
+LONG_CUT_MAX_SECONDS = 20 * 60
 # Original-frame encodes longer than this use the cheap CPU preset.
 LONG_ORIGINAL_PRESET_SECONDS = 180
 
@@ -42,8 +45,13 @@ class TaskClipRequest:
     target_minutes: int | None
 
     @property
-    def podcast(self) -> bool:
-        return self.clip_length == PODCAST_CLIP_LENGTH
+    def long_form(self) -> bool:
+        return self.clip_length == LONG_FORM_CLIP_LENGTH
+
+
+def is_long_form_length(value: Any) -> bool:
+    """True for ``long_form`` and the deprecated ``podcast`` alias."""
+    return value in (LONG_FORM_CLIP_LENGTH, PODCAST_CLIP_LENGTH_ALIAS)
 
 
 def validate_clip_length(value: Any) -> str:
@@ -55,8 +63,8 @@ def validate_clip_length(value: Any) -> str:
 
 def normalize_clip_length(value: Any) -> str:
     """Stored task settings fall back to Auto instead of failing the job."""
-    if value == PODCAST_CLIP_LENGTH:
-        return PODCAST_CLIP_LENGTH
+    if is_long_form_length(value):
+        return LONG_FORM_CLIP_LENGTH
     return value if isinstance(value, str) and value in CLIP_DURATIONS else "auto"
 
 
@@ -78,7 +86,7 @@ def parse_target_minutes(value: Any) -> int | None:
         minutes = value
     else:
         raise ValueError("target_minutes must be a whole number of minutes from 1 to 20")
-    if not PODCAST_MIN_MINUTES <= minutes <= PODCAST_MAX_MINUTES:
+    if not LONG_CUT_MIN_MINUTES <= minutes <= LONG_CUT_MAX_MINUTES:
         raise ValueError("target_minutes must be a whole number of minutes from 1 to 20")
     return minutes
 
@@ -86,60 +94,61 @@ def parse_target_minutes(value: Any) -> int | None:
 def parse_task_clip_request(data: dict) -> TaskClipRequest:
     """Read ``clip_length`` and ``target_minutes`` from a create body.
 
-    Short presets reject ``target_minutes``. Podcast defaults to 12 minutes
-    when the field is omitted. Raises ValueError.
+    Short presets reject ``target_minutes``. A long cut defaults to 12 minutes
+    when the field is omitted. ``podcast`` is stored as ``long_form``.
+    Raises ValueError.
     """
     raw_length = data.get("clip_length", "auto")
-    if raw_length == PODCAST_CLIP_LENGTH:
+    if is_long_form_length(raw_length):
         minutes = parse_target_minutes(data.get("target_minutes"))
-        return TaskClipRequest(PODCAST_CLIP_LENGTH, minutes or PODCAST_DEFAULT_MINUTES)
+        return TaskClipRequest(LONG_FORM_CLIP_LENGTH, minutes or LONG_CUT_DEFAULT_MINUTES)
     try:
         length = validate_clip_length(raw_length)
     except ValueError:
-        raise ValueError("clip_length must be auto, short, medium, long, or podcast") from None
+        raise ValueError("clip_length must be auto, short, medium, long, or long_form") from None
     if data.get("target_minutes") is not None:
-        raise ValueError("target_minutes is only used with clip_length podcast")
+        raise ValueError("target_minutes is only used with clip_length long_form")
     return TaskClipRequest(length, None)
 
 
-def podcast_output_format(requested: Any) -> str:
-    """Podcast cuts keep the source frame. The historical vertical default becomes original.
+def long_form_output_format(requested: Any) -> str:
+    """Long cuts keep the source frame. The historical vertical default becomes original.
 
     An explicit non-original layout (fit, pan, split) is rejected.
     """
     if requested in (None, "", "vertical", "original"):
         return "original"
     raise ValueError(
-        "Podcast clips keep the original 16:9 frame. Omit output_format or set it to original."
+        "Long cuts keep the original 16:9 frame. Omit output_format or set it to original."
     )
 
 
 def stored_target_minutes(clip_length: str, raw: Any) -> int | None:
-    """Minutes saved on a task. Missing or unreadable podcast rows use the default."""
-    if clip_length != PODCAST_CLIP_LENGTH:
+    """Minutes saved on a task. Missing or unreadable long-cut rows use the default."""
+    if not is_long_form_length(clip_length):
         return None
     try:
         parsed = parse_target_minutes(raw)
     except ValueError:
-        return PODCAST_DEFAULT_MINUTES
-    return parsed if parsed is not None else PODCAST_DEFAULT_MINUTES
+        return LONG_CUT_DEFAULT_MINUTES
+    return parsed if parsed is not None else LONG_CUT_DEFAULT_MINUTES
 
 
-def podcast_duration(target_minutes: int | None = None) -> ClipDuration:
-    """Length window for one podcast cut aimed at ``target_minutes``.
+def long_form_duration(target_minutes: int | None = None) -> ClipDuration:
+    """Length window for one long cut aimed at ``target_minutes``.
 
     The ideal band sits on the requested length. ``maximum`` leaves a little
     room to finish the closing sentence and never passes 20 minutes.
     """
-    minutes = PODCAST_DEFAULT_MINUTES if target_minutes is None else int(target_minutes)
-    if not PODCAST_MIN_MINUTES <= minutes <= PODCAST_MAX_MINUTES:
+    minutes = LONG_CUT_DEFAULT_MINUTES if target_minutes is None else int(target_minutes)
+    if not LONG_CUT_MIN_MINUTES <= minutes <= LONG_CUT_MAX_MINUTES:
         raise ValueError("target_minutes must be a whole number of minutes from 1 to 20")
     target = minutes * 60
     minimum = max(45, int(round(target * 0.75)))
     ideal_minimum = max(minimum, int(round(target * 0.90)))
-    maximum = min(PODCAST_MAX_SECONDS, int(round(target * 1.15)))
+    maximum = min(LONG_CUT_MAX_SECONDS, int(round(target * 1.15)))
     if maximum < target:
-        maximum = min(PODCAST_MAX_SECONDS, target)
+        maximum = min(LONG_CUT_MAX_SECONDS, target)
     slack = maximum - 15
     ideal_maximum = min(target, slack) if slack >= ideal_minimum else min(target, maximum)
     if ideal_maximum < ideal_minimum:
@@ -149,20 +158,16 @@ def podcast_duration(target_minutes: int | None = None) -> ClipDuration:
         maximum = ideal_maximum
     return ClipDuration(
         minimum=minimum,
-        maximum=min(PODCAST_MAX_SECONDS, maximum),
+        maximum=min(LONG_CUT_MAX_SECONDS, maximum),
         ideal_minimum=ideal_minimum,
-        ideal_maximum=min(ideal_maximum, PODCAST_MAX_SECONDS),
+        ideal_maximum=min(ideal_maximum, LONG_CUT_MAX_SECONDS),
     )
 
 
 def clip_duration(value: str = "auto", target_minutes: int | None = None) -> ClipDuration:
-    """Duration window for a preset. ``target_minutes`` applies only to podcast."""
-    if value == PODCAST_CLIP_LENGTH:
-        return podcast_duration(target_minutes)
+    """Duration window for a preset. ``target_minutes`` applies only to a long cut."""
+    if is_long_form_length(value):
+        return long_form_duration(target_minutes)
     if target_minutes is not None:
-        raise ValueError("target_minutes is only used with clip_length podcast")
+        raise ValueError("target_minutes is only used with clip_length long_form")
     return CLIP_DURATIONS[validate_clip_length(value)]
-
-
-def is_podcast_length(value: Any) -> bool:
-    return value == PODCAST_CLIP_LENGTH

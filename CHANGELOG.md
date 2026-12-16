@@ -6,6 +6,8 @@ Add a line here when a pull request changes something a user can see. Use **New*
 
 ## 2026-12-16
 
+- **Improved:** The long horizontal cut is a general option, not a podcast mode. On Highlights, choose Long cut (Corte longo) and set the length in minutes (1–20, default 12). The API value is `long_form`. A task made this way is labelled Long cut · N min. `podcast` is still accepted. Short, medium, long and auto clips are unchanged. ([#3](https://github.com/yurihartmann/supoclip/pull/3))
+
 - **New:** Transcription can run through OpenRouter. Set `TRANSCRIPTION_PROVIDER=openrouter` to send the episode there; the default model is Whisper Large V3 Turbo, with word-level timestamps, and a failed request falls back to local Whisper. Leaving the provider unset uses local Whisper. AssemblyAI, Soniox and YouTube captions still run when you name them. ([#2](https://github.com/yurihartmann/supoclip/pull/2))
 
 ## 2026-12-15

@@ -26,14 +26,14 @@ def test_invalid_length_does_not_create_a_task(monkeypatch):
     request.assert_not_awaited()
 
 
-def test_podcast_forwards_target_minutes_and_original_frame(monkeypatch):
+def test_long_form_forwards_target_minutes_and_original_frame(monkeypatch):
     request = AsyncMock(return_value={"task_id": "task-1"})
     monkeypatch.setattr(server, "_client", lambda: SimpleNamespace(request=request))
     asyncio.run(server.supoclip_create_clip_task(
-        url="https://youtu.be/abcdefghijk", clip_length="podcast", target_minutes=15,
+        url="https://youtu.be/abcdefghijk", clip_length="long_form", target_minutes=15,
     ))
     body = request.await_args.kwargs["json_body"]
-    assert body["clip_length"] == "podcast"
+    assert body["clip_length"] == "long_form"
     assert body["target_minutes"] == 15
     assert body["output_format"] == "original"
     assert "add_subtitles" not in body
@@ -41,11 +41,22 @@ def test_podcast_forwards_target_minutes_and_original_frame(monkeypatch):
     assert "remove_filler_words" not in body
 
 
-def test_podcast_rejects_a_bad_target_and_a_series(monkeypatch):
+def test_podcast_alias_is_sent_as_long_form(monkeypatch):
+    request = AsyncMock(return_value={"task_id": "task-1"})
+    monkeypatch.setattr(server, "_client", lambda: SimpleNamespace(request=request))
+    asyncio.run(server.supoclip_create_clip_task(
+        url="https://youtu.be/abcdefghijk", clip_length="podcast", target_minutes=8,
+    ))
+    body = request.await_args.kwargs["json_body"]
+    assert body["clip_length"] == "long_form"
+    assert body["target_minutes"] == 8
+
+
+def test_long_form_rejects_a_bad_target_and_a_series(monkeypatch):
     request = AsyncMock()
     monkeypatch.setattr(server, "_client", lambda: SimpleNamespace(request=request))
     too_long = asyncio.run(server.supoclip_create_clip_task(
-        url="https://youtu.be/abcdefghijk", clip_length="podcast", target_minutes=21,
+        url="https://youtu.be/abcdefghijk", clip_length="long_form", target_minutes=21,
     ))
     assert "1 to 20" in too_long
     series = asyncio.run(server.supoclip_create_clip_task(
@@ -61,5 +72,5 @@ def test_short_preset_still_rejects_target_minutes(monkeypatch):
     result = asyncio.run(server.supoclip_create_clip_task(
         url="https://youtu.be/abcdefghijk", clip_length="long", target_minutes=10,
     ))
-    assert "only used with clip_length podcast" in result
+    assert "only used with clip_length long_form" in result
     request.assert_not_awaited()

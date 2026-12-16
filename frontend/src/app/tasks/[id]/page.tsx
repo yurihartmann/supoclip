@@ -1175,8 +1175,8 @@ export default function TaskPage() {
                   {t("sourceRange", { start: formatClock(task.source_start_seconds), end: formatClock(task.source_end_seconds) })}
                 </span>
               )}
-              {task.clip_length === "podcast" && (
-                <span data-testid="podcast-length">{t("podcastCut", { minutes: task.target_minutes ?? 12 })}</span>
+              {(task.clip_length === "long_form" || task.clip_length === "podcast") && (
+                <span data-testid="long-form-length">{t("longFormCut", { minutes: task.target_minutes ?? 12 })}</span>
               )}
               {isActive && task.source_duration_seconds ? <span className="tabular-nums">{t("sourceLength", { duration: formatDuration(task.source_duration_seconds) })}</span> : null}
               {clips.length > 0 && (

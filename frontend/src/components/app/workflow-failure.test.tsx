@@ -251,8 +251,10 @@ describe("failure helpers", () => {
     expect(buildRecreateBody({ ...task, workflow: "series" }, { workflow: "recap" })).not.toHaveProperty("clip_length");
     expect(buildRecreateBody({ ...task, workflow: "recap" }, { workflow: "trailer" })).toHaveProperty("clip_length", "short");
     expect(buildRecreateBody({ ...task, workflow: "topic" }, { workflow: "highlights" })).toHaveProperty("clip_length", "short");
-    const podcast = { source_url: "https://youtu.be/abc", workflow: "highlights" as const, clip_length: "podcast", target_minutes: 15, output_format: "original" };
-    expect(buildRecreateBody(podcast, { workflow: "highlights" })).toMatchObject({ clip_length: "podcast", target_minutes: 15, output_format: "original" });
-    expect(buildRecreateBody(podcast, { workflow: "topic", topic: "pricing" })).not.toHaveProperty("clip_length");
+    const longForm = { source_url: "https://youtu.be/abc", workflow: "highlights" as const, clip_length: "long_form", target_minutes: 15, output_format: "original" };
+    expect(buildRecreateBody(longForm, { workflow: "highlights" })).toMatchObject({ clip_length: "long_form", target_minutes: 15, output_format: "original" });
+    expect(buildRecreateBody(longForm, { workflow: "topic", topic: "pricing" })).not.toHaveProperty("clip_length");
+    const legacy = { ...longForm, clip_length: "podcast" };
+    expect(buildRecreateBody(legacy, { workflow: "highlights" })).toMatchObject({ clip_length: "long_form", target_minutes: 15 });
   });
 });

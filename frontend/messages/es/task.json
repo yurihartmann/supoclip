@@ -139,7 +139,7 @@
   "clipOf": "Clip {current} de {total}",
   "leavePage": "Puedes salir de esta página — tus clips te esperarán en tu biblioteca.",
   "sourceLength": "{duration} de video original",
-  "podcastCut": "Pódcast · {minutes} min",
+  "longFormCut": "Corte largo · {minutes} min",
   "percentComplete": "{progress}% completo",
   "transcript": {
     "heading": "Transcripción",

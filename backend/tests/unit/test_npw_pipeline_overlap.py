@@ -418,7 +418,7 @@ async def test_edge_review_only_runs_on_kept_candidate_window(monkeypatch, tmp_p
     ]
     seen_counts = []
 
-    async def fake_edge_review(segs, _path, _clip_length):
+    async def fake_edge_review(segs, _path, _clip_length, _target_minutes=None):
         seen_counts.append(len(segs))
         return segs
 
