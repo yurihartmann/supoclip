@@ -1505,15 +1505,20 @@ class VideoService:
         video_path: Path,
         processing_mode: str = "balanced",
         source_url: Optional[str] = None,
+        progress_callback: Optional[Callable[[int, str, str], Awaitable[None]]] = None,
     ) -> str:
         """
         Generate transcript from video using the configured provider
-        (assemblyai, soniox, whisper, or youtube_captions).
-        Runs in thread pool to avoid blocking.
+        (assemblyai, soniox, whisper, openrouter, or youtube_captions).
+        The OpenRouter path is async. The others run in a thread.
         """
         logger.info(f"Generating transcript for: {video_path}")
-        speech_model = "best"
         runtime_config = get_config()
+        if runtime_config.transcription_provider == "openrouter":
+            from ..transcription.service import transcribe_with_openrouter
+
+            return await transcribe_with_openrouter(video_path, runtime_config, progress_callback)
+        speech_model = "best"
         # The fast-mode model selector is only meaningful for AssemblyAI; the
         # other providers ignore it and would otherwise silently change behaviour.
         if processing_mode == "fast" and runtime_config.transcription_provider == "assemblyai":
@@ -2729,6 +2734,7 @@ class VideoService:
                         processing_mode=processing_mode,
                         # YouTube's own captions cover the whole video, not the part.
                         source_url=url if source_type == "youtube" and source_range is None else None,
+                        progress_callback=progress_callback,
                     )
                     if mismatched or checkpoint.get("analysis") or checkpoint.get("workflow_final"):
                         # Never combine new word timings with an old clip plan.
@@ -2781,6 +2787,7 @@ class VideoService:
                         processing_mode=processing_mode,
                         # YouTube's own captions cover the whole video, not the part.
                         source_url=url if source_type == "youtube" and source_range is None else None,
+                        progress_callback=progress_callback,
                     )
                     if mismatched or checkpoint.get("analysis") or checkpoint.get("workflow_final"):
                         # Never combine new word timings with an old clip plan.

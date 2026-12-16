@@ -25,6 +25,8 @@ def transcription_profile(config: Any, processing_mode: str = "", *, speech_mode
         model = getattr(config, "soniox_model", "stt-async-v6")
     elif provider == "whisper":
         model = getattr(config, "whisper_model", "base")
+    elif provider == "openrouter":
+        model = getattr(config, "openrouter_stt_model", "openai/whisper-large-v3-turbo")
     else:
         model = ""
     return {"provider": provider, "language": getattr(config, "transcription_language", "") or "", "model": model}

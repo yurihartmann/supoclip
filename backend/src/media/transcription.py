@@ -6,6 +6,7 @@ from typing import Dict
 from typing import List
 from typing import Optional
 from pathlib import Path
+import asyncio
 import assemblyai as aai
 from ..config import get_config
 from ..transcription_profile import _assemblyai_speech_models_value, transcription_profile
@@ -923,14 +924,19 @@ def get_video_transcript(
 ) -> str:
     """Get a video transcript using the configured provider.
 
-    Dispatches to AssemblyAI, Soniox, local Whisper, or YouTube captions based on
-    ``TRANSCRIPTION_PROVIDER``. ``source_url`` enables the youtube_captions
-    provider, which needs the original URL rather than a local file path.
+    Dispatches to AssemblyAI, Soniox, local Whisper, OpenRouter, or YouTube captions
+    based on ``TRANSCRIPTION_PROVIDER``. ``local`` is the local Whisper path.
+    ``source_url`` enables the youtube_captions provider, which needs the original
+    URL rather than a local file path.
     """
     logger.info(f"Getting transcript for: {video_path}")
     runtime_config = get_config()
     provider = runtime_config.transcription_provider
 
+    if provider == "openrouter":
+        from ..transcription.service import transcribe_with_openrouter
+
+        return asyncio.run(transcribe_with_openrouter(video_path, runtime_config))
     if provider == "soniox":
         return _get_transcript_with_soniox(video_path, runtime_config)
     if provider == "whisper":
