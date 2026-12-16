@@ -23,6 +23,15 @@ class Config:
         self.ollama_api_key = self._get_runtime_setting("OLLAMA_API_KEY")
 
         self.whisper_model = os.getenv("WHISPER_MODEL") or os.getenv("WHISPER_MODEL_SIZE", "base")
+        # Local Whisper decodes one slice at a time so a long episode is not
+        # one giant PCM buffer. 0 transcribes the whole file in one call.
+        self.whisper_chunk_seconds = max(0, self._get_int_env("WHISPER_CHUNK_SECONDS", 600))
+        self.whisper_audio_copy_timeout_seconds = max(
+            60, self._get_int_env("WHISPER_AUDIO_COPY_TIMEOUT_SECONDS", 900)
+        )
+        self.whisper_audio_encode_timeout_seconds = max(
+            120, self._get_int_env("WHISPER_AUDIO_ENCODE_TIMEOUT_SECONDS", 3600)
+        )
         self.transcription_provider = self._normalize_transcription_provider(
             os.getenv("TRANSCRIPTION_PROVIDER", "assemblyai")
         )
@@ -247,11 +256,42 @@ class Config:
         self.queued_task_timeout_seconds = int(
             os.getenv("QUEUED_TASK_TIMEOUT_SECONDS", "180")
         )
+        # Wall clock for one video job. A CPU Whisper "small" pass over a long
+        # episode needs more than the old 3 hour cap. The sweep below stays
+        # above this so a live job is not marked failed while it is still running.
+        self.video_job_timeout_seconds = max(
+            3600, self._get_int_env("VIDEO_JOB_TIMEOUT_SECONDS", 21600)
+        )
         # Fail-safe: processing tasks whose worker died mid-run should not stay
         # "processing" forever. Default comfortably exceeds arq's job_timeout so
         # a legitimately long job is never falsely swept into "error".
-        self.processing_task_timeout_seconds = int(
-            os.getenv("PROCESSING_TASK_TIMEOUT_SECONDS", "14400")
+        self.processing_task_timeout_seconds = max(
+            self.video_job_timeout_seconds + 3600,
+            int(os.getenv("PROCESSING_TASK_TIMEOUT_SECONDS", "28800")),
+        )
+        # Podcast cuts: how many excerpts to keep, and how long the windowed
+        # analysis may run. Short presets do not read these.
+        self.podcast_max_clips = max(1, min(5, self._get_int_env("PODCAST_MAX_CLIPS", 3)))
+        self.podcast_analysis_timeout_seconds = max(
+            600, self._get_int_env("PODCAST_ANALYSIS_TIMEOUT_SECONDS", 3600)
+        )
+        self.podcast_analysis_concurrency = max(
+            1, min(4, self._get_int_env("PODCAST_ANALYSIS_CONCURRENCY", 2))
+        )
+        # Encode budget for a long original-frame cut: realtime factor times the
+        # clip, plus a few minutes, never above the ceiling. Short clips stay
+        # on the existing 900s / 1800s floors inside the renderer.
+        self.ffmpeg_encode_realtime_factor = max(
+            1, self._get_int_env("FFMPEG_ENCODE_REALTIME_FACTOR", 6)
+        )
+        self.ffmpeg_command_timeout_seconds = max(
+            900, self._get_int_env("FFMPEG_COMMAND_TIMEOUT_SECONDS", 7200)
+        )
+        self.ffmpeg_stream_copy_timeout_seconds = max(
+            60, self._get_int_env("FFMPEG_STREAM_COPY_TIMEOUT_SECONDS", 300)
+        )
+        self.long_clip_video_preset = (
+            os.getenv("LONG_CLIP_VIDEO_PRESET", "ultrafast").strip() or "ultrafast"
         )
         # One account can hold at most this many video renders at once. The
         # worker has a handful of CPU slots, and one render can run for hours,

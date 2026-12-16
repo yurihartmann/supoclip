@@ -12,7 +12,7 @@ from .edit_transaction import TaskCancelled, commit_unless_editing
 
 
 def checkpoint_input_key(url: str, source_type: str, processing_mode: str,
-                         clip_length: str, config: Any) -> str:
+                         clip_length: str, config: Any, target_minutes: int | None = None) -> str:
     # Provider/language changes invalidate word timings. Rendering preferences
     # don't: retries keep completed clips and apply current styling to new ones.
     inputs = {
@@ -22,6 +22,10 @@ def checkpoint_input_key(url: str, source_type: str, processing_mode: str,
         "transcription_language": getattr(config, "transcription_language", ""),
         "whisper_model": getattr(config, "whisper_model", ""),
     }
+    if clip_length == "podcast":
+        from ..clip_duration import stored_target_minutes
+
+        inputs["target_minutes"] = stored_target_minutes("podcast", target_minutes)
     # Preserve deployed keys for existing retries on the default models.
     profile = transcription_profile(config, processing_mode)
     if (profile["provider"] == "assemblyai" and profile["model"] == "universal-2") or (

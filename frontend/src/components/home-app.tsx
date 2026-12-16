@@ -57,7 +57,7 @@ import type { GenerationSummary } from "@/lib/generations";
 import { createOptionKeys, fetchBrollConfigured, fetchFonts } from "@/lib/queries/create-options";
 import { useGenerations } from "@/lib/queries/generations";
 import { useFeatureFlag } from "@/lib/queries/feature-flags";
-import { CLIP_LENGTHS, isClipLength, type ClipLength } from "@/lib/clip-duration";
+import { CLIP_LENGTHS, isClipLength, parseTargetMinutes, PODCAST_CLIP_LENGTH, PODCAST_DEFAULT_MINUTES, type ClipLength, type CreateClipLength } from "@/lib/clip-duration";
 import {
   INSTRUCTIONS_MAX_CHARS, isWorkflow, MIN_SOURCE_SECONDS, normalizeTopic, PART_COUNT_OPTIONS, TOPIC_MAX_CHARS, topicIssue,
   WORKFLOW_STORAGE_KEY, type Workflow, type WorkflowOptions, type WorkflowRequestErrorCode,
@@ -212,6 +212,10 @@ export default function HomeApp({ agentLink, agentLocked, preview }: {
   const [editStyle, setEditStyle] = useState<EditStyle>(DEFAULT_EDIT_STYLE);
   const [outputFormat, setOutputFormat] = useState<OutputFormat>("vertical");
   const [clipLength, setClipLength] = useState<ClipLength>("auto");
+  // Podcast is this generation only. It is never written to the account default.
+  const [podcastSelected, setPodcastSelected] = useState(false);
+  const [targetMinutes, setTargetMinutes] = useState(String(PODCAST_DEFAULT_MINUTES));
+  const podcastRestore = useRef<{ outputFormat: OutputFormat; addSubtitles: boolean } | null>(null);
   const [clipLengthSaveError, setClipLengthSaveError] = useState(false);
   const [isClipLengthLoading, setIsClipLengthLoading] = useState(false);
   const clipLengthEdited = useRef(false);
@@ -510,6 +514,9 @@ export default function HomeApp({ agentLink, agentLocked, preview }: {
   }
 
   function resetCreateSettings() {
+    podcastRestore.current = null;
+    setPodcastSelected(false);
+    setTargetMinutes(String(PODCAST_DEFAULT_MINUTES));
     chooseClipLength("auto");
     setFontFamily(null);
     setFontSize(null);
@@ -525,6 +532,32 @@ export default function HomeApp({ agentLink, agentLocked, preview }: {
     setEditStyle(DEFAULT_EDIT_STYLE);
     setWorkflowLengths({});
     setAdvancedByWorkflow({});
+  }
+
+  function leavePodcast() {
+    const previous = podcastRestore.current;
+    podcastRestore.current = null;
+    setPodcastSelected(false);
+    if (previous) {
+      setOutputFormat(previous.outputFormat);
+      setAddSubtitles(previous.addSubtitles);
+    }
+  }
+
+  function chooseCreateLength(value: CreateClipLength) {
+    if (value === PODCAST_CLIP_LENGTH) {
+      if (activeWorkflow !== "highlights") return;
+      if (!podcastSelected) {
+        podcastRestore.current = { outputFormat, addSubtitles };
+        setOutputFormat("original");
+        setAddSubtitles(false);
+      }
+      setPodcastSelected(true);
+      setError(null);
+      return;
+    }
+    if (podcastSelected) leavePodcast();
+    chooseClipLength(value);
   }
 
   function chooseClipLength(value: ClipLength) {
@@ -861,10 +894,26 @@ export default function HomeApp({ agentLink, agentLocked, preview }: {
   const cleanupCount = [cutLongPauses, removeFillerWords, filteredWords.trim().length > 0].filter(Boolean).length;
   const customized = fontFamily !== null || fontSize !== null || fontColor !== null;
   // Series, recap and trailer lengths are per generation; only the clip length is saved.
+  // Podcast is highlights-only and is not an account default.
+  const podcastCut = activeWorkflow === "highlights" && podcastSelected;
   const lengthLoading = !usesWorkflowLength && isClipLengthLoading;
-  const selectedLength = usesWorkflowLength ? workflowLength : clipLength;
-  const lengthText = (key: "picker" | "title" | "hint" | ClipLength) =>
-    usesWorkflowLength ? t(`lengthByWorkflow.${lengthWorkflow}.${key === "title" ? "picker" : key}`) : t(`clipLength.${key}`);
+  const selectedLength: CreateClipLength = usesWorkflowLength ? workflowLength : podcastCut ? PODCAST_CLIP_LENGTH : clipLength;
+  const lengthChoices: CreateClipLength[] = activeWorkflow === "highlights" ? [...CLIP_LENGTHS, PODCAST_CLIP_LENGTH] : [...CLIP_LENGTHS];
+  const minutes = parseTargetMinutes(targetMinutes);
+  const lengthText = (key: "picker" | "title" | "hint" | CreateClipLength) => {
+    if (key === PODCAST_CLIP_LENGTH) return t("clipLength.podcast");
+    return usesWorkflowLength ? t(`lengthByWorkflow.${lengthWorkflow}.${key === "title" ? "picker" : key}`) : t(`clipLength.${key}`);
+  };
+  useEffect(() => {
+    if (activeWorkflow === "highlights" || !podcastSelected) return;
+    const previous = podcastRestore.current;
+    podcastRestore.current = null;
+    setPodcastSelected(false);
+    if (previous) {
+      setOutputFormat(previous.outputFormat);
+      setAddSubtitles(previous.addSubtitles);
+    }
+  }, [activeWorkflow, podcastSelected]);
   const topicProblem = activeWorkflow === "topic" ? topicIssue(topic) : null;
   const instructionsUsed = instructionsOffered ? instructions.trim().length : 0;
   const instructionsTooLong = instructionsUsed > INSTRUCTIONS_MAX_CHARS;
@@ -963,8 +1012,11 @@ export default function HomeApp({ agentLink, agentLocked, preview }: {
   );
   // Saved edits wait for the server's answer, like a saved workflow: sending them early would drop them.
   const awaitingEditStyles = editStylesInfo === null && (editStyle.intensity !== "off" || isFxTemplate(captionTemplate));
+  const lengthSummary = podcastCut
+    ? t("clipLength.podcastChip", { minutes: minutes ?? PODCAST_DEFAULT_MINUTES })
+    : lengthText(selectedLength);
   const settingsSummary = [
-    lengthText(selectedLength),
+    lengthSummary,
     ...(activeWorkflow === "series" ? [t("parts.picker", { value: partLabel })] : []),
     addSubtitles ? `${t("captions")}: ${captionSummary}` : captionSummary,
     t(`framingOptions.${outputFormat}.label`),
@@ -979,8 +1031,8 @@ export default function HomeApp({ agentLink, agentLocked, preview }: {
     createSettings: {
       workflow,
       captionTemplate,
-      addSubtitles,
-      outputFormat,
+      addSubtitles: podcastCut && podcastRestore.current ? podcastRestore.current.addSubtitles : addSubtitles,
+      outputFormat: podcastCut && podcastRestore.current ? podcastRestore.current.outputFormat : outputFormat,
       includeBroll,
       cutLongPauses,
       removeFillerWords,
@@ -1074,6 +1126,10 @@ export default function HomeApp({ agentLink, agentLocked, preview }: {
       setError(sourceTooShort ? t(`workflowErrors.${SOURCE_TOO_SHORT_CODES[activeWorkflow]}`) : partsProblem);
       return;
     }
+    if (podcastCut && minutes === null) {
+      setError(t("clipLength.minutesInvalid"));
+      return;
+    }
     trackEvent("generate_clicked", {
       workflow: activeWorkflow,
       source_kind: sourceType === "upload" ? "upload" : validateVideoSourceUrl(sourceUrl).source ?? "unknown",
@@ -1081,7 +1137,7 @@ export default function HomeApp({ agentLink, agentLocked, preview }: {
       blocked_by_upgrade: generationRequiresUpgrade,
     });
     // The free preview: plain highlights of one linked video, nothing else on top.
-    const freePreview = Boolean(preview?.active && generationRequiresUpgrade && activeWorkflow === "highlights" && !sentInstructions);
+    const freePreview = Boolean(preview?.active && generationRequiresUpgrade && activeWorkflow === "highlights" && !sentInstructions && !podcastCut);
     if (generationRequiresUpgrade && !freePreview) {
       // A limit a team admin set for this member is not something a plan fixes.
       openUpgrade(memberLimitReason(billingSummary) ?? { kind: upgradeState?.isPaid ? "limit" : "start" });
@@ -1099,6 +1155,7 @@ export default function HomeApp({ agentLink, agentLocked, preview }: {
     const fontOptions = buildFontOptionsPayload(fontFamily, fontSize, fontColor);
     // Sanitised at send time (§15): no edit_style and no animated template unless the flag said enabled === true.
     const fxFields = fxCreateFields({ editStyle, captionTemplate }, editStylesInfo);
+    const captionTemplateForRequest = podcastCut && isFxTemplate(fxFields.caption_template) ? "default" : fxFields.caption_template;
 
     try {
       let videoUrl = sourceUrl.trim();
@@ -1126,10 +1183,11 @@ export default function HomeApp({ agentLink, agentLocked, preview }: {
           ...liveSourceFields(liveOffer?.canClipLive ? liveChoice : null),
         },
         font_options: fontOptions,
-        caption_template: fxFields.caption_template,
+        caption_template: captionTemplateForRequest,
         processing_mode: "fast",
-        output_format: outputFormat,
+        output_format: podcastCut ? "original" : outputFormat,
         clip_length: selectedLength,
+        ...(podcastCut && minutes !== null ? { target_minutes: minutes } : {}),
         add_subtitles: addSubtitles,
         include_broll: brollAvailable && includeBroll,
         cut_long_pauses: cutLongPauses,
@@ -1137,7 +1195,7 @@ export default function HomeApp({ agentLink, agentLocked, preview }: {
         remove_filler_words: removeFillerWords,
         filtered_words: normalizedFilteredWords,
         // Only when intensity isn't off: an off request stays exactly today's.
-        ...(fxFields.edit_style && !freePreview ? { edit_style: fxFields.edit_style } : {}),
+        ...(fxFields.edit_style && !freePreview && !podcastCut ? { edit_style: fxFields.edit_style } : {}),
         ...(freePreview ? { preview: true } : {}),
       };
       // Plain highlights without instructions sends exactly the request it always has.
@@ -1557,19 +1615,41 @@ export default function HomeApp({ agentLink, agentLocked, preview }: {
                 label={t("composerSettings.chip")}
                 footer={<button type="button" disabled={controlsDisabled} onClick={resetCreateSettings} className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50">{t("composerSettings.reset")}</button>}
                 sections={[
-                  { id: "length", label: lengthText("picker"), icon: <Timer />, value: lengthText(selectedLength), content: (
+                  { id: "length", label: lengthText("picker"), icon: <Timer />, value: lengthSummary, content: (
                     <>
                   <p className="mb-2 text-sm font-medium">{lengthText("title")}</p>
                   <div role="radiogroup" aria-label={lengthText("title")} className="grid gap-1">
-                    {CLIP_LENGTHS.map((length) => (
-                      <button type="button" role="radio" aria-checked={selectedLength === length} disabled={controlsDisabled} key={length} onClick={() => (usesWorkflowLength ? setWorkflowLength(length) : chooseClipLength(length))} className={cn("flex items-center justify-between rounded-lg px-3 py-2 text-sm hover:bg-muted disabled:opacity-50", selectedLength === length && "bg-muted")}>
+                    {lengthChoices.map((length) => (
+                      <button type="button" role="radio" aria-checked={selectedLength === length} disabled={controlsDisabled} key={length} onClick={() => (usesWorkflowLength ? setWorkflowLength(length as ClipLength) : chooseCreateLength(length))} className={cn("flex items-center justify-between rounded-lg px-3 py-2 text-sm hover:bg-muted disabled:opacity-50", selectedLength === length && "bg-muted")}>
                         <span>{lengthText(length)}</span>
                         {selectedLength === length && <Check className="size-4" />}
                       </button>
                     ))}
                   </div>
-                  <p className="mt-2 text-xs text-muted-foreground">{lengthText("hint")}</p>
-                  {!usesWorkflowLength && clipLengthSaveError && <p role="status" className="mt-2 text-xs text-destructive">{t("clipLength.saveError")}</p>}
+                  {podcastCut ? (
+                    <div className="mt-3 space-y-2">
+                      <label htmlFor="podcast-minutes" className="text-sm font-medium">{t("clipLength.minutes")}</label>
+                      <Input
+                        id="podcast-minutes"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={20}
+                        step={1}
+                        value={targetMinutes}
+                        disabled={controlsDisabled}
+                        onChange={(event) => setTargetMinutes(event.target.value)}
+                        className="h-8 w-24"
+                        aria-invalid={minutes === null}
+                        aria-describedby="podcast-hint"
+                      />
+                      {minutes === null && <p role="alert" className="text-xs text-destructive">{t("clipLength.minutesInvalid")}</p>}
+                      <p id="podcast-hint" className="text-xs text-muted-foreground">{t("clipLength.podcastHint")}</p>
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-muted-foreground">{lengthText("hint")}</p>
+                  )}
+                  {!usesWorkflowLength && !podcastCut && clipLengthSaveError && <p role="status" className="mt-2 text-xs text-destructive">{t("clipLength.saveError")}</p>}
                     </>
                   ) },
                   ...(activeWorkflow === "series" ? [{ id: "parts", label: t("parts.title"), icon: <ListOrdered />, value: partLabel, content: (
@@ -1692,21 +1772,27 @@ export default function HomeApp({ agentLink, agentLocked, preview }: {
                   { id: "framing", label: t("framing"), icon: <Crop />, value: t(`framingOptions.${outputFormat}.label`), content: (
                     <>
                   <p className="mb-2 px-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">{t("framing")}</p>
+                  {podcastCut && <p className="mb-2 px-1 text-xs text-muted-foreground">{t("clipLength.framingLocked")}</p>}
                   <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={t("framing")}>
-                    {FRAMING_IDS.map((id) => (
+                    {FRAMING_IDS.map((id) => {
+                      const locked = podcastCut && id !== "original";
+                      return (
                       <button
                         key={id}
                         type="button"
                         role="radio"
                         aria-checked={outputFormat === id}
-                        onClick={() => setOutputFormat(id)}
-                        className={cn("rounded-xl border p-3 text-left transition-colors hover:bg-accent", outputFormat === id && "border-foreground ring-1 ring-foreground")}
+                        aria-disabled={locked}
+                        disabled={controlsDisabled || locked}
+                        onClick={() => { if (!locked) setOutputFormat(id); }}
+                        className={cn("rounded-xl border p-3 text-left transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40", outputFormat === id && "border-foreground ring-1 ring-foreground")}
                       >
                         <FramingGlyph kind={id} />
                         <span className="mt-2 block text-sm font-medium">{t(`framingOptions.${id}.label`)}</span>
                         <span className="block text-xs text-muted-foreground">{t(`framingOptions.${id}.hint`)}</span>
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                     </>
                   ) },
@@ -1795,7 +1881,7 @@ export default function HomeApp({ agentLink, agentLocked, preview }: {
                   data-tour="composer-generate"
                   aria-label={liveSubmitLabel ?? t(`generateByWorkflow.${activeWorkflow}`)}
                   title={liveSubmitLabel ?? undefined}
-                  disabled={!hasSource || isLoading || lengthLoading || awaitingWorkflows || awaitingEditStyles || topicProblem !== null || instructionsTooLong || advancedProblem !== null}
+                  disabled={!hasSource || isLoading || lengthLoading || awaitingWorkflows || awaitingEditStyles || topicProblem !== null || instructionsTooLong || advancedProblem !== null || (podcastCut && minutes === null)}
                   className="size-9 rounded-full bg-brand text-brand-foreground shadow-sm hover:bg-brand/90 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
                 >
                   {isLoading ? <Loader2 className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}

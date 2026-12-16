@@ -139,6 +139,7 @@
   "clipOf": "Clip {current} von {total}",
   "leavePage": "Du kannst die Seite verlassen — deine Clips warten in deiner Bibliothek.",
   "sourceLength": "{duration} Quellvideo",
+  "podcastCut": "Podcast · {minutes} Min.",
   "percentComplete": "{progress}% fertig",
   "transcript": {
     "heading": "Transkript",

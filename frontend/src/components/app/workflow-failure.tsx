@@ -62,6 +62,7 @@ export type RecreatableTask = {
   processing_mode?: string | null;
   output_format?: string | null;
   clip_length?: string | null;
+  target_minutes?: number | null;
   add_subtitles?: boolean | null;
   include_broll?: boolean | null;
   cut_long_pauses?: boolean | null;
@@ -121,9 +122,13 @@ export function buildRecreateBody(
     caption_template: fx.caption_template,
     processing_mode: task.processing_mode || "fast",
     ...(task.output_format ? { output_format: task.output_format } : {}),
-    ...(task.clip_length && LENGTH_SCOPE[task.workflow ?? "highlights"] === LENGTH_SCOPE[next.workflow]
-      ? { clip_length: task.clip_length }
-      : {}),
+    ...(task.clip_length === "podcast"
+      ? (next.workflow === "highlights"
+        ? { clip_length: "podcast", ...(typeof task.target_minutes === "number" ? { target_minutes: task.target_minutes } : {}) }
+        : {})
+      : task.clip_length && LENGTH_SCOPE[task.workflow ?? "highlights"] === LENGTH_SCOPE[next.workflow]
+        ? { clip_length: task.clip_length }
+        : {}),
     ...(typeof task.add_subtitles === "boolean" ? { add_subtitles: task.add_subtitles } : {}),
     include_broll: task.include_broll === true,
     ...(typeof task.cut_long_pauses === "boolean" ? { cut_long_pauses: task.cut_long_pauses } : {}),

@@ -612,6 +612,30 @@ def _execute(command: List[str], timeout: int) -> subprocess.CompletedProcess:
     return result
 
 
+def ffmpeg_timeout_for_clip(seconds: float, *, floor: int = 900) -> int:
+    """Encode budget for a clip of ``seconds``. Short clips stay on ``floor``.
+
+    A 20-minute cut on CPU is allowed several times its duration, up to
+    ``FFMPEG_COMMAND_TIMEOUT_SECONDS`` (default 2 hours).
+    """
+    config = get_config()
+    factor = max(1, int(getattr(config, "ffmpeg_encode_realtime_factor", 6)))
+    ceiling = max(floor, int(getattr(config, "ffmpeg_command_timeout_seconds", 7200)))
+    budget = int(max(0.0, seconds) * factor) + 180
+    return min(ceiling, max(floor, budget))
+
+
+def long_original_preset(seconds: float) -> Optional[str]:
+    """Cheap x264 preset for an original-frame cut of at least 3 minutes.
+
+    Shorter original exports keep the normal final preset.
+    """
+    if seconds < 180:
+        return None
+    preset = str(getattr(get_config(), "long_clip_video_preset", "ultrafast") or "ultrafast").strip()
+    return preset or "ultrafast"
+
+
 def run_ffmpeg_command(command: List[str], timeout: int = 900) -> subprocess.CompletedProcess:
     """Run ffmpeg/ffprobe and log stderr on failure.
 
@@ -1718,7 +1742,9 @@ def render_ranges_crossfade_ffmpeg(
         if not ephemeral:
             command += ["-movflags", "+faststart"]
         command.append(str(output_path))
-        return run_ffmpeg_command(command, timeout=1800).returncode == 0
+        return run_ffmpeg_command(
+            command, timeout=max(1800, ffmpeg_timeout_for_clip(sum(durations), floor=1800))
+        ).returncode == 0
 
 
 def _input_window_for_ranges(
@@ -1790,7 +1816,9 @@ def render_source_ranges_ffmpeg(
             *([] if ephemeral else ["-movflags", "+faststart"]),
             str(output_path),
         ]
-        return run_ffmpeg_command(command).returncode == 0
+        return run_ffmpeg_command(
+            command, timeout=ffmpeg_timeout_for_clip(end - start)
+        ).returncode == 0
 
     # Smooth a handful of substantial internal cuts with crossfades; fall back to
     # a hard concat for many tiny fragments (heavy filler edits) or on failure.
@@ -1863,7 +1891,10 @@ def render_source_ranges_ffmpeg(
         if not ephemeral:
             command.extend(["-movflags", "+faststart"])
         command.append(str(output_path))
-        return run_ffmpeg_command(command, timeout=1800).returncode == 0
+        played = sum(end - start for start, end in keep_ranges)
+        return run_ffmpeg_command(
+            command, timeout=max(1800, ffmpeg_timeout_for_clip(played, floor=1800))
+        ).returncode == 0
 
 
 def burn_ass_subtitles_ffmpeg(

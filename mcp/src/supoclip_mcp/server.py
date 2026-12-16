@@ -470,16 +470,17 @@ async def supoclip_create_clip_task(
     url: str = "",
     title: str = "",
     processing_mode: str = "fast",
-    output_format: str = "vertical",
-    add_subtitles: bool = True,
+    output_format: Optional[str] = None,
+    add_subtitles: Optional[bool] = None,
     caption_template: str = "default",
     include_broll: bool = False,
     font_family: str = "",
     font_size: int = 0,
     font_color: str = "",
-    cut_long_pauses: bool = True,
-    remove_filler_words: bool = True,
+    cut_long_pauses: Optional[bool] = None,
+    remove_filler_words: Optional[bool] = None,
     clip_length: str = "auto",
+    target_minutes: Optional[int] = None,
     workflow: str = "highlights",
     topic: str = "",
     part_count: int = 0,
@@ -491,7 +492,7 @@ async def supoclip_create_clip_task(
     live_minutes: int = 0,
     keep_clipping: bool = False,
 ) -> str:
-    """Create a SupoClip task that downloads a video and generates viral short clips.
+    """Create a SupoClip task that downloads a video and cuts short clips or a long excerpt.
 
     Processing is asynchronous: this returns immediately with a ``task_id``.
     Track progress with ``supoclip_wait_for_task`` or ``supoclip_get_task``, then
@@ -551,18 +552,26 @@ async def supoclip_create_clip_task(
         title: Optional task title.
         processing_mode: 'fast' | 'balanced' | 'quality'.
         output_format: 'vertical' | 'vertical_fit' (full frame on 9:16) | 'vertical_pan' | 'vertical_split' | 'original'.
-        add_subtitles: Whether to burn in subtitles.
+            Podcast cuts keep the original 16:9 frame; omit this or pass 'original'.
+        add_subtitles: Whether to burn in subtitles. Omitted on a podcast cut means no burn-in
+            (ffmpeg stream copy). Pass true to burn captions (slower on CPU).
         caption_template: Caption template id.
         include_broll: Whether to add B-roll overlays.
         font_family / font_size / font_color: Optional subtitle styling overrides.
-        cut_long_pauses: Shorten long silences to a natural breath (default on).
-        remove_filler_words: Cut disfluencies like "um" and "uh" (default on).
-        clip_length: auto, short, medium or long. Highlights and topic clips: per
+        cut_long_pauses: Shorten long silences to a natural breath (default on for
+            short clips; off for podcast unless you pass true).
+        remove_filler_words: Cut disfluencies like "um" and "uh" (default on for
+            short clips; off for podcast unless you pass true).
+        clip_length: auto, short, medium, long, or podcast. Highlights and topic clips: per
             clip, auto (15-60s), short (15-30s), medium (30-60s), long (60-120s).
             Series: per part, auto (45-150s), short (30-60s), medium (45-90s),
             long (90-175s). Recap: total, auto (scales with the video), short
             (~45s), medium (~75s), long (~2 min). Trailer: total, auto (~30s),
-            short (~20s), medium (~40s), long (~60s).
+            short (~20s), medium (~40s), long (~60s). podcast: one horizontal
+            16:9 excerpt of a complete topic (beginning, development, conclusion),
+            up to 20 minutes. Highlights only.
+        target_minutes: Podcast only, 1-20. The length to aim for (default 12).
+            Ignored unless clip_length is podcast.
         workflow: 'highlights' | 'series' | 'topic' | 'recap' | 'trailer'.
         topic: The subject to find (workflow='topic' only), max 120 characters.
         part_count: Series parts, 0 = auto or 2-10 (workflow='series' only).
@@ -585,14 +594,36 @@ async def supoclip_create_clip_task(
     if len(cleaned_url) < 4:
         raise SupoClipError("url is required. Pass a YouTube, Twitch or Kick URL, or a direct video URL.")
 
-    if clip_length not in {"auto", "short", "medium", "long"}:
-        raise SupoClipError("clip_length must be auto, short, medium, or long")
+    if clip_length not in {"auto", "short", "medium", "long", "podcast"}:
+        raise SupoClipError("clip_length must be auto, short, medium, long, or podcast")
+    if target_minutes is not None and clip_length != "podcast":
+        raise SupoClipError("target_minutes is only used with clip_length podcast")
+    if clip_length == "podcast":
+        if isinstance(target_minutes, bool) or (
+            target_minutes is not None and (not isinstance(target_minutes, int) or not 1 <= target_minutes <= 20)
+        ):
+            raise SupoClipError("target_minutes must be a whole number of minutes from 1 to 20")
+        if workflow not in {"", "highlights"}:
+            raise SupoClipError(
+                "Podcast clips are highlights. Series, topic, recap and trailer keep their own lengths."
+            )
 
     workflow_fields = _workflow_fields(workflow, topic, part_count, instructions)
     edit_fields = _edit_style_field(intensity, edit_style)
 
     normalized_mode = processing_mode if processing_mode in {"fast", "balanced", "quality"} else "fast"
-    normalized_format = output_format if output_format in VALID_OUTPUT_FORMATS else "vertical"
+    podcast = clip_length == "podcast"
+    if podcast:
+        if output_format in (None, "", "vertical", "original"):
+            normalized_format = "original"
+        elif output_format in VALID_OUTPUT_FORMATS:
+            raise SupoClipError(
+                "Podcast clips keep the original 16:9 frame. Omit output_format or set it to original."
+            )
+        else:
+            normalized_format = "original"
+    else:
+        normalized_format = output_format if output_format in VALID_OUTPUT_FORMATS else "vertical"
 
     source: dict = {"url": cleaned_url[:2000]}
     cleaned_title = title.strip()
@@ -618,10 +649,13 @@ async def supoclip_create_clip_task(
         "processing_mode": normalized_mode,
         "clip_length": clip_length,
         "output_format": normalized_format,
-        "add_subtitles": add_subtitles,
-        "caption_template": (caption_template or "default").strip()[:50] or "default",
-        "include_broll": include_broll,
     }
+    if not (podcast and add_subtitles is None):
+        body["add_subtitles"] = True if add_subtitles is None else bool(add_subtitles)
+    body["caption_template"] = (caption_template or "default").strip()[:50] or "default"
+    body["include_broll"] = include_broll
+    if podcast:
+        body["target_minutes"] = 12 if target_minutes is None else target_minutes
 
     font_options: dict = {}
     cleaned_font_family = font_family.strip()
@@ -635,8 +669,10 @@ async def supoclip_create_clip_task(
     if font_options:
         body["font_options"] = font_options
 
-    body["cut_long_pauses"] = bool(cut_long_pauses)
-    body["remove_filler_words"] = bool(remove_filler_words)
+    if not (podcast and cut_long_pauses is None):
+        body["cut_long_pauses"] = True if cut_long_pauses is None else bool(cut_long_pauses)
+    if not (podcast and remove_filler_words is None):
+        body["remove_filler_words"] = True if remove_filler_words is None else bool(remove_filler_words)
     body.update(workflow_fields)
     body.update(edit_fields)
 

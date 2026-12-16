@@ -3,6 +3,7 @@ Worker tasks - background jobs processed by arq workers.
 """
 
 import logging
+import os
 from typing import Dict, Any, Optional
 import json
 from arq import Retry
@@ -473,7 +474,12 @@ class WorkerSettings:
 
     # Retry settings
     max_tries = 3  # Retry failed jobs up to 3 times
-    job_timeout = 10800  # 3 hour timeout for video processing
+    # CPU Whisper on a long episode needs more than 3 hours. Override with
+    # VIDEO_JOB_TIMEOUT_SECONDS. The processing sweep stays above this.
+    try:
+        job_timeout = max(3600, int(os.getenv("VIDEO_JOB_TIMEOUT_SECONDS", "21600")))
+    except ValueError:
+        job_timeout = 21600
 
     # Worker pool settings. Cron jobs live on CronWorkerSettings so they never
     # take one of these slots or pile up behind a long render.

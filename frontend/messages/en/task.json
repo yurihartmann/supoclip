@@ -139,6 +139,7 @@
   "clipOf": "Clip {current} of {total}",
   "leavePage": "You can leave this page — your clips will be waiting in your library.",
   "sourceLength": "{duration} source",
+  "podcastCut": "Podcast · {minutes} min",
   "percentComplete": "{progress}% complete",
   "transcript": {
     "heading": "Transcript",

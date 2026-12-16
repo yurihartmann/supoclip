@@ -139,6 +139,7 @@
   "clipOf": "第 {current} / {total} 个片段",
   "leavePage": "可以离开此页面——片段完成后会保存在你的素材库中。",
   "sourceLength": "源视频 {duration}",
+  "podcastCut": "播客 · {minutes} 分钟",
   "percentComplete": "已完成 {progress}%",
   "transcript": {
     "heading": "文稿",

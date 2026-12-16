@@ -317,6 +317,12 @@ describe("task page workflows", () => {
     expect(screen.getByRole("tablist", { name: "Sort clips" })).toBeInTheDocument();
   });
 
+  it("names a podcast cut and its target length", async () => {
+    serve(task({ status: "processing", clip_length: "podcast", target_minutes: 15, output_format: "original" }), []);
+    renderPage();
+    expect(await screen.findByTestId("podcast-length")).toHaveTextContent("Podcast · 15 min");
+  });
+
   it("shows a recap as one hero video", async () => {
     serve(task({
       workflow: "recap",
