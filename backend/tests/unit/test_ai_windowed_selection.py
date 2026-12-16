@@ -199,7 +199,7 @@ def test_apply_ranking_reorders_and_calibrates_scores():
 async def test_rerank_failure_keeps_first_pass_order(monkeypatch):
     candidates = [_segment("00:00", "00:30", 90), _segment("01:00", "01:30", 80)]
     agent = SimpleNamespace(run=AsyncMock(side_effect=ValueError("bad output")))
-    monkeypatch.setattr(ai, "get_rerank_agent", lambda: agent)
+    monkeypatch.setattr(ai, "get_rerank_agent", lambda **_kwargs: agent)
 
     result = await ai.rerank_candidates(candidates)
 
@@ -230,7 +230,7 @@ async def test_long_transcript_runs_windows_then_reranks(monkeypatch):
         ])
     )))
     monkeypatch.setattr(ai, "get_transcript_agent", lambda clip_length="auto": agent)
-    monkeypatch.setattr(ai, "get_rerank_agent", lambda: rerank_agent)
+    monkeypatch.setattr(ai, "get_rerank_agent", lambda **_kwargs: rerank_agent)
 
     result = await ai.get_most_relevant_parts_by_transcript(transcript)
 
@@ -259,7 +259,7 @@ async def test_window_failures_are_tolerated_when_another_window_succeeds(monkey
         ))
 
     monkeypatch.setattr(ai, "get_transcript_agent", lambda clip_length="auto": SimpleNamespace(run=AsyncMock(side_effect=flaky)))
-    monkeypatch.setattr(ai, "get_rerank_agent", lambda: (_ for _ in ()).throw(RuntimeError("no key")))
+    monkeypatch.setattr(ai, "get_rerank_agent", lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("no key")))
 
     result = await ai.get_most_relevant_parts_by_transcript(transcript)
 
@@ -312,7 +312,7 @@ async def test_hook_times_survive_windowing_snapping_and_rerank(monkeypatch):
     )))
     agent = SimpleNamespace(run=AsyncMock(side_effect=window_analysis))
     monkeypatch.setattr(ai, "get_transcript_agent", lambda clip_length="auto": agent)
-    monkeypatch.setattr(ai, "get_rerank_agent", lambda: rerank_agent)
+    monkeypatch.setattr(ai, "get_rerank_agent", lambda **_kwargs: rerank_agent)
 
     result = await ai.get_most_relevant_parts_by_transcript(transcript)
 
@@ -347,7 +347,7 @@ async def test_performance_context_shapes_windows_and_the_final_rerank(monkeypat
         ])
     )))
     monkeypatch.setattr(ai, "get_transcript_agent", lambda clip_length="auto": agent)
-    monkeypatch.setattr(ai, "get_rerank_agent", lambda: rerank_agent)
+    monkeypatch.setattr(ai, "get_rerank_agent", lambda **_kwargs: rerank_agent)
 
     await ai.get_most_relevant_parts_by_transcript(transcript, performance_context=context)
 
