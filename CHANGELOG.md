@@ -4,6 +4,10 @@ What changed in SupoClip for people using the product. Newest dates are first.
 
 Add a line here when a pull request changes something a user can see. Use **New**, **Improved**, **Fixed**, or **Under the hood**, describe the change in plain language, and link the pull request. Skip internal-only work, or fold it into one **Under the hood** line. Do not include customer names, email addresses, user IDs, or anything else private.
 
+## 2026-12-16
+
+- **New:** Transcription can run through OpenRouter. Set `TRANSCRIPTION_PROVIDER=openrouter` to send the episode there; the default model is Whisper Large V3 Turbo, with word-level timestamps, and a failed request falls back to local Whisper. Leaving the provider unset uses local Whisper. AssemblyAI, Soniox and YouTube captions still run when you name them. ([#2](https://github.com/yurihartmann/supoclip/pull/2))
+
 ## 2026-12-15
 
 - **New:** A podcast cut can be up to 20 minutes in the original 16:9 frame. On the create screen, choose Podcast and set the length in minutes (1–20, default 12). The same option is on the API and the MCP tool. Short, medium, long and auto clips are unchanged, and Podcast is not saved as your default length. The model picks one complete topic with a beginning, a middle and an end. Leaving captions off keeps a direct copy of the source; burning them uses a faster encode so a long cut can finish on a machine without a GPU. ([#1](https://github.com/yurihartmann/supoclip/pull/1))
