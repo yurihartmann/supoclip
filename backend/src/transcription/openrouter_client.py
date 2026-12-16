@@ -9,12 +9,15 @@ Request shape, verified against the Speech-to-Text guide
 .. code-block:: json
 
     {
-      "model": "openai/whisper-large-v3",
+      "model": "openai/whisper-large-v3-turbo",
       "input_audio": {"data": "<base64 raw bytes>", "format": "mp3"},
       "language": "pt",
       "response_format": "verbose_json",
       "timestamp_granularities": ["segment", "word"]
     }
+
+An optional ``provider.order`` list pins provider priority. Omitting it leaves
+routing to OpenRouter. The speech-to-text guide documents ``provider.order``.
 
 ``verbose_json`` returns ``text``, ``language``, ``segments`` (``start``, ``end``,
 ``text``) and, with word granularity, a ``words`` array (``word``, ``start``,
@@ -141,6 +144,8 @@ class OpenRouterSpeechClient:
         language = language_code(options.language)
         if language:
             body["language"] = language
+        if options.provider_order:
+            body["provider"] = {"order": list(options.provider_order)}
         payload = await self._post_with_retries(body, options.timeout_seconds)
         if not isinstance(payload, dict):
             raise TranscriptionError("OpenRouter transcription returned a non-object body")

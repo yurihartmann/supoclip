@@ -115,9 +115,10 @@ async def _transcribe_file(
     duration = await run_in_thread(ffprobe_duration, video_path)
     bounds = chunk_bounds(duration, int(getattr(config, "openrouter_stt_chunk_seconds", 600)))
     options = TranscriptionOptions(
-        model=str(getattr(config, "openrouter_stt_model", "openai/whisper-large-v3")),
+        model=str(getattr(config, "openrouter_stt_model", "openai/whisper-large-v3-turbo")),
         language=language_code(getattr(config, "transcription_language", "") or None),
         timeout_seconds=float(getattr(config, "openrouter_stt_timeout_seconds", 120)),
+        provider_order=tuple(getattr(config, "openrouter_stt_provider_order", ()) or ()),
     )
     transcriber = build_openrouter_transcriber(str(getattr(config, "openrouter_api_key", "") or ""))
 
@@ -130,8 +131,9 @@ async def _transcribe_file(
             await progress_callback(30, f"Transcribing audio ({done}/{total})...", "processing")
 
     logger.info(
-        "Starting OpenRouter transcription with %s (%d slices, language %s)",
+        "Starting OpenRouter transcription with %s (%d slices, language %s, providers %s)",
         options.model, len(bounds), options.language or "auto",
+        ",".join(options.provider_order) or "openrouter",
     )
     return await transcribe_chunks(
         bounds, extract, transcriber, options,

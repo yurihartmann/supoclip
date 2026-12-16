@@ -32,6 +32,9 @@ def checkpoint_input_key(url: str, source_type: str, processing_mode: str,
         profile["provider"] == "soniox" and profile["model"] != "stt-async-v6"
     ) or profile["provider"] == "openrouter":
         inputs["transcription_model"] = profile["model"]
+    provider_order = tuple(getattr(config, "openrouter_stt_provider_order", ()) or ())
+    if profile["provider"] == "openrouter" and provider_order:
+        inputs["transcription_provider_order"] = list(provider_order)
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
 

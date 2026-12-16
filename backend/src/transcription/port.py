@@ -13,6 +13,7 @@ class TranscriptionOptions:
     model: str
     language: str | None
     timeout_seconds: float
+    provider_order: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

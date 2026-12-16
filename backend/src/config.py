@@ -33,13 +33,18 @@ class Config:
             120, self._get_int_env("WHISPER_AUDIO_ENCODE_TIMEOUT_SECONDS", 3600)
         )
         self.transcription_provider = self._normalize_transcription_provider(
-            os.getenv("TRANSCRIPTION_PROVIDER", "assemblyai")
+            os.getenv("TRANSCRIPTION_PROVIDER", "local")
         )
         # OpenRouter speech-to-text. Used only when TRANSCRIPTION_PROVIDER=openrouter.
         # The key is the same OPENROUTER_API_KEY already used for chat models.
         self.openrouter_stt_model = (
-            os.getenv("OPENROUTER_STT_MODEL", "openai/whisper-large-v3").strip()
-            or "openai/whisper-large-v3"
+            os.getenv("OPENROUTER_STT_MODEL", "openai/whisper-large-v3-turbo").strip()
+            or "openai/whisper-large-v3-turbo"
+        )
+        # Empty leaves routing to OpenRouter. Otherwise the provider.order list,
+        # for example groq,deepinfra/us. See the speech-to-text guide.
+        self.openrouter_stt_provider_order = tuple(
+            self._get_csv_env("OPENROUTER_STT_PROVIDER_ORDER", [])
         )
         self.openrouter_stt_chunk_seconds = max(
             30, min(1200, self._get_int_env("OPENROUTER_STT_CHUNK_SECONDS", 600))
@@ -702,11 +707,11 @@ class Config:
     @staticmethod
     def _normalize_transcription_provider(value: str | None) -> str:
         normalized = (value or "").strip().lower().replace("-", "_")
-        if normalized == "local":
+        if normalized in ("", "local"):
             return "whisper"
-        if normalized in ("soniox", "whisper", "youtube_captions", "openrouter"):
+        if normalized in ("assemblyai", "soniox", "whisper", "youtube_captions", "openrouter"):
             return normalized
-        return "assemblyai"
+        return "whisper"
 
     @staticmethod
     def _normalize_transcription_language(value: str | None) -> str:
