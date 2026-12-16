@@ -35,6 +35,24 @@ class Config:
         self.transcription_provider = self._normalize_transcription_provider(
             os.getenv("TRANSCRIPTION_PROVIDER", "assemblyai")
         )
+        # OpenRouter speech-to-text. Used only when TRANSCRIPTION_PROVIDER=openrouter.
+        # The key is the same OPENROUTER_API_KEY already used for chat models.
+        self.openrouter_stt_model = (
+            os.getenv("OPENROUTER_STT_MODEL", "openai/whisper-large-v3").strip()
+            or "openai/whisper-large-v3"
+        )
+        self.openrouter_stt_chunk_seconds = max(
+            30, min(1200, self._get_int_env("OPENROUTER_STT_CHUNK_SECONDS", 600))
+        )
+        self.openrouter_stt_timeout_seconds = max(
+            30, min(600, self._get_int_env("OPENROUTER_STT_TIMEOUT_SECONDS", 120))
+        )
+        self.openrouter_stt_concurrency = max(
+            1, min(8, self._get_int_env("OPENROUTER_STT_CONCURRENCY", 2))
+        )
+        self.transcription_fallback_to_local = self._get_bool_env(
+            "TRANSCRIPTION_FALLBACK_TO_LOCAL", True
+        )
         # Empty means auto-detect the spoken language; otherwise an AssemblyAI
         # language code such as "es" or "en_us" forces it.
         self.transcription_language = self._normalize_transcription_language(
@@ -684,7 +702,9 @@ class Config:
     @staticmethod
     def _normalize_transcription_provider(value: str | None) -> str:
         normalized = (value or "").strip().lower().replace("-", "_")
-        if normalized in ("soniox", "whisper", "youtube_captions"):
+        if normalized == "local":
+            return "whisper"
+        if normalized in ("soniox", "whisper", "youtube_captions", "openrouter"):
             return normalized
         return "assemblyai"
 
