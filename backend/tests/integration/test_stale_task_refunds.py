@@ -15,6 +15,9 @@ from tests.fixtures.factories import create_clip, create_source, create_user
 
 @pytest.fixture(autouse=True)
 def recovery_timeouts(monkeypatch):
+    # The fork keeps the processing sweep at least an hour above the video job cap.
+    # Lower that cap so the 6-hour-old rows in these tests still count as stalled.
+    monkeypatch.setenv("VIDEO_JOB_TIMEOUT_SECONDS", "3600")
     monkeypatch.setenv("PROCESSING_TASK_TIMEOUT_SECONDS", "14400")
     monkeypatch.setenv("QUEUED_TASK_TIMEOUT_SECONDS", "180")
 

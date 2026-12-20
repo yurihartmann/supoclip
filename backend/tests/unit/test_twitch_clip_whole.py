@@ -67,7 +67,7 @@ def _pipeline(config, monkeypatch, source: Path, *, task_row=None, cache=None, c
         downloads.append(url)
         return source
 
-    async def transcribe(path, processing_mode="fast", source_url=None):
+    async def transcribe(path, processing_mode="fast", source_url=None, progress_callback=None):
         Path(path).with_suffix(".transcript_cache.json").write_text(
             json.dumps({"words": WORDS, "utterances": [], "text": "No, um, wait. Look at that."})
         )

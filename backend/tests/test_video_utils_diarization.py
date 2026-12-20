@@ -101,12 +101,19 @@ class VideoUtilsDiarizationTests(unittest.TestCase):
         self.assertEqual(payload["utterances"][0]["words"][0]["speaker"], "A")
 
     # Each transcription builds its own SDK client, which needs an API key.
+    @patch("src.media.transcription.get_config")
     @patch("src.media.transcription.aai.Client")
     @patch("src.media.transcription.aai.Transcriber")
     @patch("src.media.transcription.aai.TranscriptionConfig")
     def test_get_video_transcript_enables_speaker_labels(
-        self, mock_transcription_config, mock_transcriber, _mock_client
+        self, mock_transcription_config, mock_transcriber, _mock_client, mock_config
     ):
+        mock_config.return_value = SimpleNamespace(
+            transcription_provider="assemblyai",
+            assembly_ai_api_key="test-key",
+            assembly_ai_http_timeout_seconds=60,
+            transcription_language="",
+        )
         transcript = SimpleNamespace(
             status=video_utils.aai.TranscriptStatus.completed,
             error=None,

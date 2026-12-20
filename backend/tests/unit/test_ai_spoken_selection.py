@@ -85,9 +85,9 @@ def _install(monkeypatch, analyses, rerank=None):
 
     monkeypatch.setattr(ai, "get_transcript_agent", lambda clip_length="auto": SimpleNamespace(run=AsyncMock(side_effect=run)))
     if rerank is None:
-        monkeypatch.setattr(ai, "get_rerank_agent", lambda: (_ for _ in ()).throw(AssertionError("no comparison expected")))
+        monkeypatch.setattr(ai, "get_rerank_agent", lambda **_kwargs: (_ for _ in ()).throw(AssertionError("no comparison expected")))
     else:
-        monkeypatch.setattr(ai, "get_rerank_agent", lambda: SimpleNamespace(run=AsyncMock(side_effect=run_rerank)))
+        monkeypatch.setattr(ai, "get_rerank_agent", lambda **_kwargs: SimpleNamespace(run=AsyncMock(side_effect=run_rerank)))
     monkeypatch.setattr(ai, "get_config", lambda: SimpleNamespace(max_clips=10, llm="test:model"))
     return prompts, rerank_prompts
 

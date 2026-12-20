@@ -501,7 +501,7 @@ def pipeline_config(monkeypatch, tmp_path):
 
 
 def _transcribe_part(monkeypatch, segments, sources):
-    async def transcript(path, processing_mode="fast", source_url=None):
+    async def transcript(path, processing_mode="fast", source_url=None, progress_callback=None):
         sources.append(source_url)
         Path(path).with_suffix(".transcript_cache.json").write_text(json.dumps({
             "words": [{"text": "hello", "start": 61000, "end": 61500}], "utterances": [],
@@ -572,7 +572,7 @@ async def test_upload_part_is_trimmed_before_transcription(pipeline_config, monk
     monkeypatch.setattr(VideoService, "_drop_static_segments", staticmethod(lambda _path, segments: segments))
     transcribed = []
 
-    async def transcript(path, processing_mode="fast", source_url=None):
+    async def transcript(path, processing_mode="fast", source_url=None, progress_callback=None):
         transcribed.append(_duration(Path(path)))
         Path(path).with_suffix(".transcript_cache.json").write_text(json.dumps({
             "words": [{"text": "hello", "start": 2000, "end": 2500}], "utterances": [],

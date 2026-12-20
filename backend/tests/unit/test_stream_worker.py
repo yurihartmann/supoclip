@@ -68,7 +68,7 @@ def _op_file(config, task_id, operation, name):
 
 
 def _pipeline_mocks(monkeypatch, segments):
-    async def transcript(path, processing_mode="fast", source_url=None):
+    async def transcript(path, processing_mode="fast", source_url=None, progress_callback=None):
         Path(path).with_suffix(".transcript_cache.json").write_text(json.dumps({
             "words": [{"text": "hello", "start": 61000, "end": 61500}, {"text": "world", "start": 90000, "end": 90500}],
             "utterances": [],
