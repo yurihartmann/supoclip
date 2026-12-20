@@ -4,6 +4,30 @@ What changed in SupoClip for people using the product. Newest dates are first.
 
 Add a line here when a pull request changes something a user can see. Use **New**, **Improved**, **Fixed**, or **Under the hood**, describe the change in plain language, and link the pull request. Skip internal-only work, or fold it into one **Under the hood** line. Do not include customer names, email addresses, user IDs, or anything else private.
 
+## 2026-12-20
+
+- **New:** Three guides help you compare SupoClip with Klap for podcast clips, plan webinar edits around Vizard’s free project expiry, and check where your files go when you self-host. ([#716](https://github.com/FujiwaraChoki/supoclip/pull/716))
+
+## 2026-12-19
+
+- **Fixed:** The upgrade dialog now labels monthly estimates for yearly plans as billed yearly. If you pay yearly for Pro, Settings shows the yearly Creator price when you upgrade. ([#714](https://github.com/FujiwaraChoki/supoclip/pull/714))
+
+## 2026-12-18
+
+- **Fixed:** Clip Studio clears captions during long pauses. Fixing a flash of another shot at the start or end of a clip no longer makes the audio louder when you open it in Studio. ([#713](https://github.com/FujiwaraChoki/supoclip/pull/713))
+- **Improved:** Clip Studio now offers manual reframing when a generated layout cannot move, explains trim limits and lets you update the clip before leaving. ([#712](https://github.com/FujiwaraChoki/supoclip/pull/712))
+- **Fixed:** Opening titles move clear of faces, and captions on stacked interviews stay between the speakers. Edited captions clear during long pauses. ([#711](https://github.com/FujiwaraChoki/supoclip/pull/711))
+- **Fixed:** Highlights favor complete exchanges over scattered remarks. When the transcript yields no pick, SupoClip can find action past the opening logos. It also checks titles against what the clip says. ([#710](https://github.com/FujiwaraChoki/supoclip/pull/710))
+- **Fixed:** Vertical streams uploaded with black side bars keep their original layout. Gameplay clips leave more room for the action when moving maps and scoreboards into view. ([#709](https://github.com/FujiwaraChoki/supoclip/pull/709))
+- **Fixed:** Vertical clips keep speakers in frame against dark backgrounds and switch crops when the camera cuts. Two people on the same side of a shot no longer appear twice in a stacked view. ([#708](https://github.com/FujiwaraChoki/supoclip/pull/708))
+- **Fixed:** Highlights from videos downloaded in sections skip incomplete opening and closing sentences when enough of the selected moment remains. ([#707](https://github.com/FujiwaraChoki/supoclip/pull/707))
+- **Fixed:** Highlights from videos and streams downloaded in sections could start or end with footage from a different part of the source. ([#706](https://github.com/FujiwaraChoki/supoclip/pull/706))
+- **Fixed:** Generations that stall when a worker stops are now automatically marked failed and have their unused minutes refunded, even if you close the tab. ([#705](https://github.com/FujiwaraChoki/supoclip/pull/705))
+- **Fixed:** Submitting a Twitch clip link now preserves the entire clip with captions and reframing instead of trimming the beginning or end. ([#705](https://github.com/FujiwaraChoki/supoclip/pull/705))
+- **Fixed:** On-screen hook titles now stay in the spoken language of the video instead of drifting into English on non-English clips. ([#705](https://github.com/FujiwaraChoki/supoclip/pull/705))
+- **Fixed:** Usage counters in the account menu and Settings now clearly label minutes **used** so remaining minutes are not confused with used minutes. ([#705](https://github.com/FujiwaraChoki/supoclip/pull/705))
+- **Improved:** Publishing to a YouTube channel that has reached YouTube's daily upload cap now explains the limit clearly and advises waiting 24 hours before retrying. ([#705](https://github.com/FujiwaraChoki/supoclip/pull/705))
+
 ## 2026-12-16
 
 - **Improved:** The long horizontal cut is a general option, not a podcast mode. On Highlights, choose Long cut (Corte longo) and set the length in minutes (1–20, default 12). The API value is `long_form`. A task made this way is labelled Long cut · N min. `podcast` is still accepted. Short, medium, long and auto clips are unchanged. ([#3](https://github.com/yurihartmann/supoclip/pull/3))

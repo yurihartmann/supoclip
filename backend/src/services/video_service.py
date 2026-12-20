@@ -99,7 +99,9 @@ from ..clip_source_map import (
 )
 from ..ai import (
     get_most_relevant_parts_by_transcript,
+    hook_title_for_speech,
     max_final_clips_for_duration,
+    sanitize_hook_title,
     short_source_speech_bounds,
 )
 from ..clip_openings import OPENING_HOOK_PENALTY, opening_text_issue, review_opening
@@ -108,7 +110,8 @@ from ..transcription_profile import transcription_profile
 from ..config import get_config
 from ..workflows.contracts import PlanCache, PlanContext, WorkflowResult, WorkflowSpec
 from ..workflows.durations import workflow_budget
-from ..media.fallback_window import SCAN_SECONDS as FALLBACK_SCAN_SECONDS
+from ..workflows.language import title_script_mismatch
+from ..media.fallback_window import SCAN_SECONDS as FALLBACK_SCAN_SECONDS, fallback_span
 from ..media.source_limits import (
     exceeds_output_limits,
     normalize_source_media,
@@ -123,7 +126,14 @@ from ..media.upload_ingest import (
     upload_needs_remote_copy,
 )
 from ..media_storage import MediaStorage
-from ..source_range import SourceRange, cut_audio_range, private_link, segment_end_seconds, shift_segment
+from ..source_range import (
+    SourceRange,
+    cut_audio_range,
+    private_link,
+    restored_segment,
+    segment_end_seconds,
+    shift_segment,
+)
 from ..media.mp4_fragments import fragmented_mp4_duration
 from ..media.ffmpeg import (
     cap_video_short_side,
@@ -143,7 +153,7 @@ from ..media.render_ranges import (
     resolve_render_ranges,
     segment_bounds,
 )
-from ..media.timeline import get_words_for_keep_ranges, prefetch_audio_peak_times
+from ..media.timeline import get_words_for_keep_ranges, parse_transcript_lines, prefetch_audio_peak_times
 from ..media.visual_suitability import (
     is_visually_static,
     segment_static_analysis,
@@ -167,6 +177,8 @@ from ..stream_source import (
 logger = logging.getLogger(__name__)
 UPLOAD_URL_PREFIX = "upload://"
 OPENING_CONTEXT_SECONDS = 10.0
+# Published Twitch clips run up to 60 seconds. Allow for container padding.
+TWITCH_CLIP_MAX_SECONDS = 61.0
 # Probing an upload in storage happens inside the create-task request. Give up
 # well before the proxy in front of the API (60 s) so the caller gets an answer.
 UPLOAD_PROBE_TIMEOUT_SECONDS = 40
@@ -1221,7 +1233,14 @@ class VideoService:
         cached = WorkflowResult.from_cache_json(
             cached_analysis_json, workflow_spec.workflow, units_fingerprint
         )
-        if cached is not None:
+        # Replan translated titles together with their copies in the plan and part metadata.
+        if cached is not None and not any(
+            title_script_mismatch(
+                (segment.get("workflow_meta") or {}).get("title") or segment.get("hook_title") or "",
+                segment.get("text") or "",
+            )
+            for segment in cached.segments
+        ):
             logger.info("Reusing the cached %s plan", workflow_spec.workflow)
             return cached
 
@@ -1263,8 +1282,13 @@ class VideoService:
         video_duration: Optional[float],
         transcript: str,
         target_duration: int,
+        action_span: Optional[tuple[float, float]] = None,
     ) -> Dict[str, Any]:
-        """Create a bounded starter clip when AI analysis selects no segments."""
+        """Create a bounded starter clip when AI analysis selects no segments.
+
+        ``action_span`` is the stretch of sustained action found in a video without speech
+        (``_locate_fallback_action``); without one the clip comes from the opening of the video.
+        """
         fallback_duration = max(1.0, float(target_duration or 30))
         if video_duration and video_duration > 0:
             # Never past the source's end: a 24.6s video plays 0-24.6s, not 0-25s.
@@ -1274,21 +1298,30 @@ class VideoService:
         scan_duration = max(fallback_duration, FALLBACK_SCAN_SECONDS)
         if video_duration and video_duration > 0:
             scan_duration = min(scan_duration, float(video_duration))
+        scan_start = 0.0
+        located = action_span is not None and action_span[1] - action_span[0] >= fallback_duration
+        if located:
+            scan_start, scan_duration = float(action_span[0]), float(action_span[1] - action_span[0])
 
         transcript_preview = " ".join((transcript or "").split())
         if len(transcript_preview) > 240:
             transcript_preview = f"{transcript_preview[:237]}..."
 
         return {
-            "start_time": "00:00",
-            # MM:SS rounds, so the label floors to stay inside the source and
+            # MM:SS rounds, so the labels floor to stay inside the source and
             # the render plays the exact range.
-            "end_time": seconds_to_mmss(math.floor(scan_duration)),
-            "source_ranges": [[0.0, scan_duration]],
+            "start_time": seconds_to_mmss(math.floor(scan_start)),
+            "end_time": seconds_to_mmss(math.floor(scan_start + scan_duration)),
+            "source_ranges": [[scan_start, scan_start + scan_duration]],
             "fallback_seconds": fallback_duration,
+            # A stored fallback without this mark comes from the opening, and the source is searched when
+            # it is read back: it may have been stored before sources were searched at all.
+            **({"fallback_kind": "action"} if located else {}),
             "text": transcript_preview,
             "relevance_score": 0.25,
             "reasoning": (
+                "This video has little speech to select from, so SupoClip picked its busiest stretch of action."
+                if located else
                 "AI analysis did not identify a strong standalone segment, "
                 "so SupoClip generated the first available portion of the video."
             ),
@@ -1300,6 +1333,34 @@ class VideoService:
             "hook_type": "fallback",
             "hook_title": None,
         }
+
+    @staticmethod
+    async def _locate_fallback_action(
+        media_path: Path,
+        video_duration: Optional[float],
+        target_duration: float,
+        transcript_data: Optional[Dict[str, Any]],
+    ) -> Optional[tuple[float, float]]:
+        """Where a video without speech has its action, to make the fallback clip from; None for its opening.
+
+        ``media_path`` is whatever was analysed: the full video, or its sound alone when the picture is
+        fetched afterwards (media/fallback_window.py). Never fails the task: the opening stands.
+        """
+        try:
+            return await run_in_thread(
+                fallback_span, media_path, video_duration, max(1.0, float(target_duration or 30)), transcript_data,
+            )
+        except Exception:
+            logger.exception("Action search failed; the fallback clip comes from the opening")
+            return None
+
+    @staticmethod
+    def _fallback_from_opening(segments: List[Dict[str, Any]]) -> bool:
+        """True for a stored selection that is only a fallback taken from the opening of the video."""
+        return bool(segments) and all(
+            segment.get("hook_type") == "fallback" and segment.get("fallback_kind") != "action"
+            for segment in segments
+        )
 
     @staticmethod
     def resolve_local_video_path(url: str) -> Path:
@@ -1540,12 +1601,15 @@ class VideoService:
         *,
         source_duration: Optional[float] = None,
         target_minutes: Optional[int] = None,
+        spoken_words: Optional[List[Dict[str, Any]]] = None,
     ) -> Any:
         """
         Analyze transcript with AI to find relevant segments.
         This is already async, no need to wrap.
         ``instructions`` (the user's steering text) reaches the prompt only
         when set, so the call without them is unchanged.
+        ``spoken_words`` are the transcript's timed words, which show the
+        analysis where the speech is.
         """
         logger.info("Starting AI analysis of transcript")
         relevant_parts = await get_most_relevant_parts_by_transcript(
@@ -1557,6 +1621,7 @@ class VideoService:
             source_duration=source_duration,
             target_minutes=target_minutes,
             **({"instructions": instructions} if instructions else {}),
+            **({"spoken_words": spoken_words} if spoken_words else {}),
         )
         logger.info(
             f"AI analysis complete: {len(relevant_parts.most_relevant_segments)} segments found"
@@ -2106,6 +2171,31 @@ class VideoService:
         return source
 
     @staticmethod
+    def _full_twitch_clip(
+        duration: float, transcript: str, transcript_data: Optional[Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        """The creator already chose the cut. Keep even the pauses between words."""
+        ranges = [[0.0, duration]]
+        text = get_transcript_text_in_range(transcript_data or {}, 0.0, duration)
+        if not text:
+            text = " ".join(line["text"] for line in parse_transcript_lines(transcript)) or transcript
+        return {
+            "start_time": "00:00",
+            "end_time": seconds_to_mmss(duration),
+            "planned": True,
+            "source_ranges": ranges,
+            "keep_ranges": ranges,
+            "output_offsets": [0.0],
+            "max_seconds": duration,
+            "workflow_meta": {"planned": True, "ranges": ranges, "max_seconds": duration},
+            "text": text,
+            "relevance_score": 1.0,
+            "reasoning": "The creator selected this entire Twitch clip.",
+            "use_source_title": True,
+            "hook_title": sanitize_hook_title(text),
+        }
+
+    @staticmethod
     async def _select_highlight_segments(
         *,
         video_path: Path,
@@ -2189,6 +2279,11 @@ class VideoService:
             except Exception as exc:
                 logger.warning("Clip signal extraction failed: %s", exc)
                 clip_signals = None
+            try:
+                # Word timings show the analysis where people actually talk.
+                spoken_words = (load_cached_transcript_data(video_path) or {}).get("words")
+            except Exception:
+                spoken_words = None
             relevant_parts = await VideoService.analyze_transcript(
                 transcript,
                 clip_signals=clip_signals,
@@ -2197,6 +2292,7 @@ class VideoService:
                 source_duration=file_duration,
                 target_minutes=target_minutes,
                 **({"instructions": instructions} if instructions else {}),
+                **({"spoken_words": spoken_words} if spoken_words else {}),
             )
 
         await save_checkpoint({"analysis": {
@@ -2236,7 +2332,7 @@ class VideoService:
                     # A starter clip read back from an earlier analysis of the same video: it stays a
                     # fallback, with the span to look in and its target length, not a 90-second selection.
                     segment_payload["hook_type"] = "fallback"
-                    for key in ("source_ranges", "fallback_seconds"):
+                    for key in ("source_ranges", "fallback_seconds", "fallback_kind"):
                         if segment.get(key) is not None:
                             segment_payload[key] = segment[key]
             else:
@@ -2288,6 +2384,9 @@ class VideoService:
         # extra LLM edge-review calls.
         if not prepared_segments:
             segments_json = segments_json[: min(24, max(1, clip_limit) * 2)]
+            # Cached highlights predate the language check in transcript analysis.
+            for segment in segments_json:
+                segment["hook_title"] = hook_title_for_speech(segment.get("hook_title"), segment.get("text") or "")
 
         try:
             if not prepared_segments:
@@ -2297,6 +2396,12 @@ class VideoService:
         except Exception:
             # Never fail the task over an edge: the rule-based sentence edges stand.
             logger.exception("Edge review failed; keeping the resolved edges")
+
+        if not prepared_segments and VideoService._fallback_from_opening(segments_json):
+            # Read back from an earlier analysis, perhaps one made before sources were searched for action:
+            # search now. The search is cheap next to a second analysis, and finds the opening again if
+            # there is nothing better.
+            segments_json = []
 
         if not segments_json:
             logger.warning(
@@ -2312,12 +2417,16 @@ class VideoService:
                 file_duration,
                 transcript,
                 fallback_target,
+                action_span=await VideoService._locate_fallback_action(
+                    video_path, file_duration, fallback_target, transcript_data
+                ),
             )
             if transcript_data:
                 # Exact source ranges keep their stored text, so it is the
                 # words they play rather than the transcript preview.
                 # ... of the target length; the render replaces it once it has chosen the clip.
-                start, end = 0.0, fallback["fallback_seconds"]
+                start = fallback["source_ranges"][0][0]
+                end = start + fallback["fallback_seconds"]
                 fallback["text"] = (
                     get_transcript_text_in_range(transcript_data, start, end) or fallback["text"]
                 )
@@ -2591,6 +2700,20 @@ class VideoService:
                 video_path = preserve_geo_restriction(video_path, metadata_error)
                 if not video_path:
                     raise Exception("Failed to download video")
+            elif (
+                source_type == "twitch"
+                and source_range is None
+                and (workflow_spec.workflow if workflow_spec is not None else "highlights") == "highlights"
+                and not (workflow_spec.options.instructions if workflow_spec is not None else "")
+                and detect_stream_source(url)[:2] == ("twitch", "clip")
+            ):
+                # Use the actual video's length and timeline, including any quiet
+                # frames beyond the audio track. There are no sections to select.
+                video_path = await run_stream_download(
+                    download_stream_video, url, None, task_id,
+                    max_duration=duration_limit, operation=PROCESSING_OPERATION,
+                    should_cancel=should_cancel,
+                )
             elif source_type in {"twitch", "kick"}:
                 # The API preflight already measured the source (and the task
                 # seeds that length), so no second metadata request is made here.
@@ -2811,11 +2934,25 @@ class VideoService:
                 metadata_task = asyncio.create_task(VideoService._persist_source_metadata(video_path))
 
             workflow = workflow_spec.workflow if workflow_spec is not None else "highlights"
+            instructions = workflow_spec.options.instructions if workflow_spec is not None else ""
+            twitch_clip = (
+                source_type == "twitch"
+                and source_range is None
+                and workflow == "highlights"
+                and not instructions
+                and detect_stream_source(url)[:2] == ("twitch", "clip")
+            )
             workflow_result: Optional[WorkflowResult] = None
             workflow_final = checkpoint.get("workflow_final") if workflow != "highlights" else None
             final_plan = False
-            if workflow == "highlights":
-                instructions = workflow_spec.options.instructions if workflow_spec is not None else ""
+            if twitch_clip and file_duration is not None and 0 < file_duration <= TWITCH_CLIP_MAX_SECONDS:
+                # Rebuild from the media even on retries with an old trimmed plan.
+                segments_json = [
+                    VideoService._full_twitch_clip(file_duration, transcript, checkpoint["transcript_data"])
+                ]
+                relevant_parts = None
+                clip_limit = 1
+            elif workflow == "highlights":
                 requested_clips = workflow_spec.setting("max_clips") if workflow_spec is not None else None
                 relevant_parts, segments_json, clip_limit, final_plan = await VideoService._select_highlight_segments(
                     video_path=video_path,
@@ -2894,6 +3031,11 @@ class VideoService:
                     ]
                     if not segments_json:
                         raise Exception("No new moments in this part of the stream")
+            elif source_range is not None:
+                # A final plan was saved after that move and is not moved again. Its reviewed edges are used
+                # only when they are known to have moved with the labels (a plan saved before they did holds
+                # them on the part's timeline).
+                segments_json = [restored_segment(segment, source_range.start) for segment in segments_json]
             section_duration = (
                 source_range.source_duration if source_range is not None else file_duration
             )
