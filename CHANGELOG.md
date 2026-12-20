@@ -6,6 +6,8 @@ Add a line here when a pull request changes something a user can see. Use **New*
 
 ## 2026-12-20
 
+- **Under the hood:** YouTube downloads use yt-dlp 2026.12.12, which includes the player-challenge fix. This fork also takes in the latest upstream highlight, framing and studio fixes. ([#4](https://github.com/yurihartmann/supoclip/pull/4))
+
 - **New:** Three guides help you compare SupoClip with Klap for podcast clips, plan webinar edits around Vizard’s free project expiry, and check where your files go when you self-host. ([#716](https://github.com/FujiwaraChoki/supoclip/pull/716))
 
 ## 2026-12-19
