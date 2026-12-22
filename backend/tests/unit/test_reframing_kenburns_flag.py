@@ -122,7 +122,7 @@ def reframe(monkeypatch, tmp_path):
 
     monkeypatch.setattr(fx_chain, "run_fx_chain", run_chain)
     monkeypatch.setattr(reframing, "run_ffmpeg_command",
-                        lambda cmd: calls["ffmpeg"].append(cmd) or SimpleNamespace(returncode=0))
+                        lambda cmd, timeout=900: calls["ffmpeg"].append(cmd) or SimpleNamespace(returncode=0))
     monkeypatch.setattr(reframing, "ffprobe_video_size", lambda _p: state["size"])
     monkeypatch.setattr(reframing, "ffprobe_has_audio", lambda _p: state["audio"])
     monkeypatch.setattr(reframing, "ffprobe_duration", lambda _p: 5.0)

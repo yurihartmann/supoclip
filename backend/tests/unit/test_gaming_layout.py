@@ -209,7 +209,7 @@ def test_a_sticker_layout_renders(tmp_path):
     out = tmp_path / "out.mp4"
     run = subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s={SRC_W}x{SRC_H}:r=10:d=6",
-         "-/filter_complex", str(script), "-map", "[vout]", "-c:v", "libx264", "-preset", "ultrafast", str(out)],
+         "-filter_complex", graph, "-map", "[vout]", "-c:v", "libx264", "-preset", "ultrafast", str(out)],
         capture_output=True, text=True,
     )
     assert run.returncode == 0, run.stderr
@@ -992,7 +992,7 @@ def test_a_sticker_mask_is_fully_opaque_on_a_full_range_source(tmp_path):
     out = tmp_path / "out.mp4"
     run = subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s={SRC_W}x{SRC_H}:r=10:d=6,format=yuvj420p",
-         "-/filter_complex", str(script), "-map", "[vout]", "-c:v", "libx264", "-preset", "ultrafast", str(out)],
+         "-filter_complex", graph, "-map", "[vout]", "-c:v", "libx264", "-preset", "ultrafast", str(out)],
         capture_output=True, text=True,
     )
     assert run.returncode == 0, run.stderr

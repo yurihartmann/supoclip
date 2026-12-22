@@ -136,6 +136,7 @@ export default function SettingsPage() {
   const teamConfig = getTeamBillingConfig();
   const isTeamWorkspace = billingSummary?.workspace_type === "team";
   const upgradeState = getUpgradeState(billingSummary);
+  const upgradeInterval = billingSummary?.billing_interval ?? "month";
   const paymentNeedsUpdate = upgradeState?.needsPayment ?? false;
   const currentPaidPlan = paidPlans.find((plan) => plan.id === billingSummary?.plan);
 
@@ -470,7 +471,7 @@ export default function SettingsPage() {
                 onClose={() => setCelebration(null)}
               >
                 <div className="h-full rounded-xl bg-muted/50 p-4">
-                  <div className="flex items-baseline justify-between gap-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                     <p className="font-semibold">
                       {plans.planName(billingSummary.plan)}
                       <span className="ml-2 text-xs font-normal capitalize text-muted-foreground">{billingSummary.subscription_status}</span>
@@ -555,13 +556,14 @@ export default function SettingsPage() {
                             : t("plan.upgradeMore", { plan: plans.planName(upgradeState.nextPlan.id) })
                         }
                         description={t("plan.upgradeDescription", {
-                          price: upgradeState.nextPlan.priceMonthly,
+                          price: planPrice(upgradeState.nextPlan, upgradeInterval),
+                          period: plans.t(upgradeInterval === "year" ? "perYear" : "perMonth"),
                           minutes: plans.formatMinutes(upgradeState.nextPlan.minuteLimit),
                           resolution: upgradeState.nextPlan.resolution,
                           length: plans.formatMinutes(upgradeState.nextPlan.youtubeMaxMinutes),
                         })}
                         action={t("plan.upgrade")}
-                        onAction={() => handlePlanChange(upgradeState.nextPlan!.id, billingSummary.billing_interval ?? "month")}
+                        onAction={() => handlePlanChange(upgradeState.nextPlan!.id, upgradeInterval)}
                         loading={isBillingActionLoading}
                       />
                     )}
